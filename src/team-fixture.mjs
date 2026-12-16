@@ -13,7 +13,9 @@ const MODEL_LABELS = new Set(['fixture:model-a', 'fixture:model-b']);
 const refuse = reason => ({ type: 'fixture:proposal-refused', reason, executed: false });
 
 /** Propose exactly one synthetic assignment per required role, never an action. */
-export function planFixtureTeam({ profile, cap, modelLabel = 'fixture:model-a', verifierAvailable = true } = {}) {
+export function planFixtureTeam(input) {
+  if (input === null || typeof input !== 'object' || Array.isArray(input)) return refuse('invalid-fixture-input');
+  const { profile, cap, modelLabel = 'fixture:model-a', verifierAvailable = true } = input;
   const roles = PROFILES.get(profile);
   if (!roles || !Number.isSafeInteger(cap) || cap < 0 ||
       !MODEL_LABELS.has(modelLabel) || typeof verifierAvailable !== 'boolean') return refuse('invalid-fixture-input');

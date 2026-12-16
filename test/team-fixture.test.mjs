@@ -28,6 +28,10 @@ test('changing the model label does not change identities, roles, or budget', ()
 });
 
 test('budget, distinct verifier, and fixed-input constraints fail closed', () => {
+  for (const invalid of [undefined, null, [], 'fixture:logic-change']) {
+    assert.deepEqual(planFixtureTeam(invalid),
+      { type: 'fixture:proposal-refused', reason: 'invalid-fixture-input', executed: false });
+  }
   const input = { profile: 'fixture:logic-change', cap: 10 };
   for (const [overrides, reason] of [
     [{ cap: 9 }, 'budget-insufficient'],
