@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { projectBackupRecord, projectRecord } from '../src/memory-fixture.mjs';
+import { projectBackupRecord, projectRecord, recordDigest } from '../src/memory-fixture.mjs';
 
 const projectA = { kind: 'project', path: ['fixture-a'] };
 const projectB = { kind: 'project', path: ['fixture-b'] };
@@ -11,10 +11,10 @@ const record = {
   proof: { id: 'proof-a', revision: 4 },
 };
 const grant = { id: 'grant-a', actorId: 'reader-a', scope: projectA, policyVersion: 5, permission: 'read' };
-const proof = { id: 'proof-a', scope: projectA, recordId: record.id, recordRevision: 3, revision: 4, valid: true };
+const proof = { id: 'proof-a', scope: projectA, recordId: record.id, recordRevision: 3, revision: 4, valid: true, recordDigest: recordDigest(record) };
 const current = { authoritative: true, policyVersion: 5, grants: [grant],
   revokedGrantIds: [], tombstones: [], evidence: [proof],
-  recordHeads: [{ recordId: record.id, scope: projectA, revision: record.revision }] };
+  recordHeads: [{ recordId: record.id, scope: projectA, revision: record.revision, recordDigest: recordDigest(record) }] };
 const input = { actorId: 'reader-a', grantId: 'grant-a', destination: projectA, current };
 
 test('only an explicit current grant to the exact record scope permits reading', () => {
@@ -62,7 +62,8 @@ test('an invalidated, substituted or superseded proof cannot expose a verified r
 test('uncertainty and contestation do not get promoted by evidence or by restore', () => {
   for (const status of ['hypothesis', 'contested']) {
     const candidate = { ...record, status };
-    const restored = projectBackupRecord({ ...input, backup: { policyVersion: 4, record: candidate } });
+    const restored = projectBackupRecord({ ...input, backup: { policyVersion: 4, record: candidate },
+      current: { ...current, recordHeads: [{ ...current.recordHeads[0], recordDigest: recordDigest(candidate) }] } });
     assert.equal(restored.disposition, 'read');
     assert.equal(restored.record.status, status);
     assert.deepEqual(restored.record.provenance, record.provenance);
@@ -86,4 +87,16 @@ test('projection of an old backup consults current revocations, tombstones and e
     { disposition: 'denied', reason: 'current-state-unavailable' });
   assert.deepEqual(projectBackupRecord({ ...input, backup: { ...backup, policyVersion: 6 } }),
     { disposition: 'denied', reason: 'backup-version-unusable' });
+});
+
+
+test('same id and revision cannot substitute the stored statement or provenance', () => {
+  for (const altered of [
+    { ...record, statement: 'Replaced content at the same revision.' },
+    { ...record, provenance: { ...record.provenance, source: 'other-notes' } },
+  ]) {
+    assert.equal(projectRecord({ ...input, record: altered }).reason, 'evidence-stale');
+    assert.equal(projectBackupRecord({ ...input, backup: { policyVersion: 4, record: altered } }).reason,
+      'backup-record-stale');
+  }
 });

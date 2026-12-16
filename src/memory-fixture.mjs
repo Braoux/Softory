@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 // Synthetic policy projection only. No storage, transport or real backup access.
 // The caller supplies authoritative current state; a fixture does not establish
 // how production proves freshness, authenticates grants or stores tombstones.
@@ -24,6 +26,15 @@ const deny = (reason) => ({ disposition: 'denied', reason });
  *   proof?: {id: string, revision: number}}} Record
  */
 
+/** Canonical fixture payload digest; never a signature or source of authority. */
+export function recordDigest(record) {
+  return createHash('sha256').update(JSON.stringify([
+    record.id, record.scope.kind, record.scope.path, record.revision, record.status,
+    record.provenance.source, record.provenance.revision, record.statement,
+    record.proof?.id ?? null, record.proof?.revision ?? null,
+  ])).digest('hex');
+}
+
 /** Derive a status from a record and authoritative evidence, never from certainty inferred by restoration. */
 function qualify(record, evidence) {
   if (record.status !== 'verified') return record.status;
@@ -33,7 +44,8 @@ function qualify(record, evidence) {
   if (matches.length !== 1) return 'stale';
   const entry = matches[0];
   return entry.valid === true && entry.revision === proof.revision
-    && entry.recordRevision === record.revision && matchesRecord(entry, record) ? 'verified' : 'stale';
+    && entry.recordRevision === record.revision && matchesRecord(entry, record)
+    && entry.recordDigest === recordDigest(record) ? 'verified' : 'stale';
 }
 
 /**
@@ -63,7 +75,8 @@ export function projectRecord({ record, actorId, grantId, destination, current, 
   if (backupPolicyVersion !== undefined) {
     if (!Array.isArray(current.recordHeads)) return deny('current-state-unavailable');
     const heads = current.recordHeads.filter((entry) => matchesRecord(entry, record));
-    if (heads.length !== 1 || heads[0].revision !== record.revision) return deny('backup-record-stale');
+    if (heads.length !== 1 || heads[0].revision !== record.revision
+      || heads[0].recordDigest !== recordDigest(record)) return deny('backup-record-stale');
   }
   const status = qualify(record, current.evidence);
   if (status === 'stale') return { disposition: 'denied', reason: 'evidence-stale', status };
