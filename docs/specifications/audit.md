@@ -1,5 +1,5 @@
 # Audit de cohérence et risques v0.1.0
-Revue documentaire par le rédacteur, non indépendante. 73 exigences identifiées, 48 MVP et 25 cible; 29 articles référencés dans la matrice. La couverture d'identifiants ne prouve pas l'exhaustivité sémantique ni la conformité du futur logiciel.
+Revue documentaire par le rédacteur, non indépendante. 73 exigences identifiées, 50 MVP et 23 cible; 29 articles référencés dans la matrice. La couverture d'identifiants ne prouve pas l'exhaustivité sémantique ni la conformité du futur logiciel.
 
 | Tension | Résolution proposée |
 |---|---|
@@ -30,4 +30,4 @@ Revue documentaire par le rédacteur, non indépendante. 73 exigences identifié
 Licence précise et frontière commerciale; architecture, stockage, isolation, protocole de capacités, fournisseur initial, dépôt de démonstration; seuils de risque, plafonds et métriques de performance, conservation, modèle de menace et critères techniques d'indépendance. Ces choix doivent être traités avant activation des capacités concernées, via ADR ou politiques, et ne sont pas réputés validés.
 
 ## Critères du ticket #1
-Vision, intégration, agents, planification, cycle de réalisation, mémoire, gouvernance, exigences non fonctionnelles, supervision, MVP, risques et questions ouvertes : traités dans les documents. Exigences priorisées et critères proposés; scénario nominal décrit; actions sensibles explicites; aucun choix de stack définitif. Versionnement effectué sur branche de travail. Restent la revue humaine, l'adoption et l'intégration. Le ticket #2 reste ouvert jusqu'à la validation croisée finale. Aucun test logiciel exécuté.
+Vision, intégration, agents, planification, cycle de réalisation, mémoire, gouvernance, exigences non fonctionnelles, supervision, MVP, risques et questions ouvertes : traités dans les documents. Exigences priorisées et critères proposés; scénario nominal décrit; actions sensibles explicites; aucun choix de stack définitif. Versionnement effectué sur branche de travail. La première version a été validée sous condition de cohérence; six écarts ont été corrigés dans la présente révision. Restent la validation humaine des corrections et l'intégration. Le ticket #2 reste ouvert jusqu'à la validation croisée finale. Aucun test logiciel exécuté.
