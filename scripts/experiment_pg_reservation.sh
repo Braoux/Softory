@@ -240,3 +240,109 @@ grep -qx 't' "$run/second-840016.log"
 ) SELECT count(*) FROM changed")" == 1 ]]
 [[ "$(sql softory_order_verify -c 'SELECT fixture_handoff(2,1,201)')" == 'f' ]]
 echo 'PostgreSQL 16 authority fixture: verified both overlapping stop/handoff orders, stale authority denial, and explicit local reconciliation.'
+
+# Real local logical backup/restore of synthetic rows. The quarantined database
+# shares only the private Unix-socket cluster: nothing is exposed to a worker.
+[[ -x "$bin/pg_dump" ]] || { echo 'PostgreSQL 16 executable absent: pg_dump' >&2; exit 1; }
+sql softory_backup_source <<'SQL'
+CREATE SCHEMA fixture_archive;
+CREATE TABLE fixture_archive.records (id text PRIMARY KEY, statement text NOT NULL);
+INSERT INTO fixture_archive.records VALUES
+  ('deleted', 'synthetic deletion fixture'), ('kept', 'synthetic visible fixture'),
+  ('revoked', 'synthetic revocation fixture');
+CREATE TABLE fixture_live_authority (
+  id text PRIMARY KEY, epoch integer NOT NULL, read_allowed boolean NOT NULL, tombstone boolean NOT NULL
+);
+INSERT INTO fixture_live_authority VALUES
+  ('deleted', 1, true, false), ('kept', 1, true, false), ('revoked', 1, true, false);
+CREATE ROLE fixture_backup_reader NOLOGIN;
+CREATE DATABASE softory_quarantine TEMPLATE template0;
+SQL
+timeout --kill-after=2s 15s env -i "PATH=$bin:/usr/bin:/bin" LC_ALL=C \
+  PGCONNECT_TIMEOUT=3 "$bin/pg_dump" -w -h "$run/socket" -U "$account" -d postgres \
+  --schema=fixture_archive --no-owner --no-acl >"$run/fixture-backup.sql"
+authority_csv() {
+  sql softory_backup_source -c 'COPY (SELECT id, epoch, read_allowed, tombstone FROM fixture_live_authority ORDER BY id) TO STDOUT WITH (FORMAT csv)'
+}
+authority_csv >"$run/fixture-authority-stale.csv"
+sql softory_backup_source -c "UPDATE fixture_live_authority SET epoch=2,
+  read_allowed=(id <> 'revoked'), tombstone=(id = 'deleted')"
+authority_csv >"$run/fixture-authority-current.csv"
+
+quarantine() {
+  sql softory_quarantine -d softory_quarantine "$@"
+}
+quarantine --single-transaction -f "$run/fixture-backup.sql"
+quarantine <<'SQL'
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+REVOKE ALL ON SCHEMA fixture_archive FROM PUBLIC, fixture_backup_reader;
+CREATE SCHEMA fixture_projection;
+CREATE TABLE fixture_projection.authority (
+  id text PRIMARY KEY, epoch integer NOT NULL, read_allowed boolean NOT NULL, tombstone boolean NOT NULL
+);
+CREATE TABLE fixture_projection.release_gate (
+  singleton boolean PRIMARY KEY CHECK (singleton), expected_epoch integer NOT NULL, reviewed_epoch integer
+);
+-- Epoch 2 is the authoritative generation required by this synthetic test.
+INSERT INTO fixture_projection.release_gate VALUES (true, 2, NULL);
+CREATE VIEW fixture_projection.visible AS
+ SELECT r.id, r.statement
+ FROM fixture_archive.records r
+ JOIN fixture_projection.authority a USING(id)
+ JOIN fixture_projection.release_gate g ON a.epoch = g.expected_epoch
+ WHERE g.reviewed_epoch = g.expected_epoch AND a.read_allowed AND NOT a.tombstone;
+GRANT USAGE ON SCHEMA fixture_projection TO fixture_backup_reader;
+GRANT SELECT ON fixture_projection.visible TO fixture_backup_reader;
+SQL
+
+reader_records() {
+  quarantine -q -c "SET ROLE fixture_backup_reader;
+    SELECT id || ':' || statement FROM fixture_projection.visible ORDER BY id"
+}
+expect_quarantined() {
+  local rows
+  rows=$(reader_records) || return 1
+  [[ -z "$rows" ]]
+}
+expect_quarantined
+# The fixture reader cannot bypass the empty projection through the restored table.
+if quarantine -q -c 'SET ROLE fixture_backup_reader; SELECT id FROM fixture_archive.records' \
+  >"$run/quarantine-read.log" 2>&1; then
+  echo 'Quarantine reader unexpectedly read archived data.' >&2
+  exit 1
+fi
+grep -q 'permission denied for schema fixture_archive' "$run/quarantine-read.log"
+
+load_authority() {
+  local source=$1
+  {
+    printf '%s\n' 'BEGIN;' 'UPDATE fixture_projection.release_gate SET reviewed_epoch=NULL;' \
+      'TRUNCATE fixture_projection.authority;' \
+      'COPY fixture_projection.authority (id, epoch, read_allowed, tombstone) FROM STDIN WITH (FORMAT csv);'
+    cat "$source"
+    printf '%s\n' '\.' 'COMMIT;'
+  } | quarantine -q
+}
+admit_fixture() {
+  quarantine -q -c 'WITH admitted AS (
+    UPDATE fixture_projection.release_gate g SET reviewed_epoch=expected_epoch
+    WHERE EXISTS (SELECT 1 FROM fixture_archive.records)
+      AND NOT EXISTS (
+        SELECT 1 FROM fixture_archive.records r
+        LEFT JOIN fixture_projection.authority a USING(id)
+        WHERE a.epoch IS DISTINCT FROM g.expected_epoch
+      )
+    RETURNING singleton
+  ) SELECT count(*) FROM admitted'
+}
+# Both missing and outdated authority fail closed. Only after loading current
+# controls can the reader see the authorized survivor, and no suppressed row.
+[[ "$(admit_fixture)" == 0 ]]
+load_authority "$run/fixture-authority-stale.csv"
+[[ "$(admit_fixture)" == 0 ]]
+expect_quarantined
+load_authority "$run/fixture-authority-current.csv"
+expect_quarantined
+[[ "$(admit_fixture)" == 1 ]]
+[[ "$(reader_records)" == 'kept:synthetic visible fixture' ]]
+echo 'PostgreSQL 16 recovery fixture: local backup restored into quarantine; stale authority rejected and only the authorized survivor projected.'
