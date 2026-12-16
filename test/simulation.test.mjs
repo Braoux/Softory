@@ -35,6 +35,12 @@ test('CLI simulation exercises permission, accounted planning and synthetic deli
     assert.equal(result.operational, false);
     assert.equal(result.externalEffects, 0);
     assert.deepEqual(result.budget, { limit: 100, spent: 15, reserved: 0 });
+    assert.equal(result.plan.type, 'fixture:team-proposal');
+    assert.equal(result.plan.executed, false);
+    assert.equal(result.plan.cap, 40);
+    assert.ok(result.plan.proposedUnits <= result.plan.cap && result.plan.cap <= result.budget.limit);
+    assert.notEqual(result.plan.team.find(member => member.role === 'implementer').agentId,
+      result.plan.team.find(member => member.role === 'verifier').agentId);
     assert.equal(result.publication.initial, initial);
     assert.equal(result.publication.observed, observed);
     assert.equal(result.publication.count, count);
@@ -42,4 +48,15 @@ test('CLI simulation exercises permission, accounted planning and synthetic deli
     if (!count) assert.equal(result.publication.receipt, null);
   }
   assert.equal(runSimulation(['--scenario', 'live']).code, 2);
+});
+
+test('no verifier means no discovery, reservation or synthetic publication', () => {
+  const response = runSimulation(['--scenario', 'no-verifier']);
+  assert.equal(response.code, 0);
+  assert.deepEqual(JSON.parse(response.output), {
+    mode: 'simulation', operational: false, externalEffects: 0, scenario: 'no-verifier',
+    plan: { type: 'fixture:proposal-refused', reason: 'distinct-verifier-unavailable', executed: false },
+    budget: { limit: 100, spent: 0, reserved: 0 },
+    publication: { initial: 'not-attempted', observed: 'not-attempted', receipt: null, count: 0 },
+  });
 });

@@ -1,3 +1,4 @@
+import { planFixtureTeam } from './team-fixture.mjs';
 import { createFixture, reserve, markUnknown, reconcile } from './mission.mjs';
 import { discoverFixture, prepareChange, verifyFixture, createPublicationFixture,
   fixturePublicationPermit, publishFixture, reconcilePublication } from './scenario.mjs';
@@ -11,7 +12,7 @@ const FIXTURE = 'softory-local-v1';
  */
 export function runSimulation(args) {
   if (args.length === 2 && args[0] === '--scenario' &&
-      ['nominal', 'revoked', 'ack-lost'].includes(args[1])) {
+      ['nominal', 'revoked', 'ack-lost', 'no-verifier'].includes(args[1])) {
     return { code: 0, output: JSON.stringify(runScenario(args[1])) };
   }
   if (args.length !== 1 || args[0] !== '--fixture') {
@@ -34,20 +35,42 @@ export function runSimulation(args) {
 
 // Fixed test data only. Callers cannot supply a repository, cost, authority, or action.
 function runScenario(kind) {
+  const budget = createFixture(100);
+  const authorizedCap = 40;
+  const plan = planFixtureTeam({ profile: 'fixture:logic-change', cap: authorizedCap,
+    verifierAvailable: kind !== 'no-verifier' });
+  if (plan.type === 'fixture:proposal-refused') {
+    return { mode: 'simulation', operational: false, externalEffects: 0, scenario: kind, plan,
+      budget: { limit: budget.limit, spent: budget.spent, reserved: budget.reserved },
+      publication: { initial: 'not-attempted', observed: 'not-attempted', receipt: null, count: 0 } };
+  }
+  const implementer = plan.team.find(member => member.role === 'implementer');
+  const verifier = plan.team.find(member => member.role === 'verifier');
+  // Explicit fixture mapping; a proposed role does not grant authorization.
+  const verifierPrincipals = new Map([['fixture:reviewer', 'fixture:independent-reviewer']]);
+  const reviewer = verifierPrincipals.get(verifier?.agentId);
+  const authorizedImplementer = 'fixture:implementer';
+  if (implementer?.agentId !== authorizedImplementer || !reviewer || reviewer === implementer.agentId || plan.proposedUnits > authorizedCap ||
+      plan.cap !== authorizedCap || authorizedCap > budget.limit) throw new Error('inconsistent fixture team');
   const snapshot = discoverFixture();
   const candidate = prepareChange(snapshot);
   const verification = verifyFixture(candidate, {
-    principal: 'fixture:independent-reviewer', role: 'fixture:verifier', criteria: 'fixture:status-ready/v1',
+    principal: reviewer, role: 'fixture:verifier', criteria: 'fixture:status-ready/v1',
   });
-  const principal = 'fixture:implementer';
+  const principal = authorizedImplementer;
   const layers = ['instance', 'project', 'mission'];
   const request = { principal, instance: 'demo-i', project: 'demo-p', mission: 'demo-m',
-    key: 'one', digest: candidate.digest, action: 'simulate:plan', amount: 40 };
-  const makeGrants = (actor, action) => layers.map((layer, index) => ({ layer, principal: actor, action,
-    revoked: false, from: 0, until: 10,
-    scope: Object.fromEntries(layers.slice(0, index + 1).map(key => [key, request[key]])) }));
+    key: 'one', digest: candidate.digest, action: 'simulate:plan', amount: authorizedCap };
+  // Fixture mandate is fixed independently of the team chosen above.
+  const allowed = new Map([
+    [authorizedImplementer, 'simulate:plan'], ['fixture:accounting-reviewer', 'simulate:reconcile'],
+  ]);
+  const makeGrants = (actor, action) => allowed.get(actor) !== action ? [] :
+    layers.map((layer, index) => ({ layer, principal: actor, action,
+      revoked: false, from: 0, until: 10,
+      scope: Object.fromEntries(layers.slice(0, index + 1).map(key => [key, request[key]])) }));
   const grants = makeGrants(principal, request.action);
-  const reserved = reserve(createFixture(100), request, grants, 1);
+  const reserved = reserve(budget, request, grants, 1);
   if (reserved.outcome !== 'reserved' || !verification) throw new Error('inconsistent fixture baseline');
   const pending = markUnknown(reserved.state, request, grants, 2);
   if (pending.outcome !== 'unknown') throw new Error('inconsistent fixture accounting');
@@ -66,7 +89,7 @@ function runScenario(kind) {
   const observed = recorded.status === 'unknown'
     ? reconcilePublication(recorded.fixture, candidate, verification, permit) : recorded;
   return { mode: 'simulation', operational: false, externalEffects: 0, scenario: kind,
-    discoveryRevision: snapshot.revision, planDigest: candidate.digest,
+    discoveryRevision: snapshot.revision, planDigest: candidate.digest, plan,
     budget: { limit: reconciled.state.limit, spent: reconciled.state.spent, reserved: reconciled.state.reserved },
     publication: { initial: recorded.status, observed: observed.status, receipt: observed.receipt,
       count: observed.fixture.receipts.size } };
