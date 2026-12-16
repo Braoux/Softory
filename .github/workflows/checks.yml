@@ -19,3 +19,11 @@ jobs:
       - run: npm test
       - run: npm run simulate -- --fixture
       - run: python3 scripts/check_mvp_traceability.py
+      - name: Preuves synthétiques, deux processus
+        shell: bash
+        run: |
+          set -o pipefail
+          dir=experiments/independent-evidence
+          node --permission --allow-fs-read="$dir" "$dir/produce.mjs" |
+            node --permission --allow-fs-read="$dir" "$dir/check.mjs"
+          node --permission --allow-fs-read="$dir" "$dir/verify.test.mjs"
