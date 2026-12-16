@@ -3,9 +3,11 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": "24.24.0" },
+  "engines": {
+    "node": "24.24.0"
+  },
   "scripts": {
     "simulate": "node --permission --allow-fs-read=src src/cli.mjs",
-    "test": "node --permission --allow-fs-read=src --allow-fs-read=test test/simulation.test.mjs"
+    "test": "node --permission --allow-fs-read=src --allow-fs-read=test test/simulation.test.mjs && node --permission --allow-fs-read=src --allow-fs-read=test test/mission.test.mjs"
   }
 }
