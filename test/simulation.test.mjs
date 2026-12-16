@@ -2,6 +2,27 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runSimulation } from '../src/simulation.mjs';
 
+import { checkFixtureConsent, fixtureConsentSubject, fixtureMandate } from '../src/consent-fixture.mjs';
+
+test('consent binds exact typed decision and current mandate fields', () => {
+  const current = fixtureMandate({ base: 'fixture:r1', digest: 'c'.repeat(64) });
+  const submitted = { binding: current, context: { project: current.project, principal: current.principal },
+    command: { type: 'decide', proposal: 'fixture:proposal', version: 0, decision: 'approved', consentFor: fixtureConsentSubject(current) } };
+  const check = changes => checkFixtureConsent({ current, submitted: { ...submitted, ...changes } }).status;
+  assert.equal(check({}), 'granted');
+  const next = { ...current, digest: 'd'.repeat(64) };
+  assert.equal(checkFixtureConsent({ current: next, submitted: { ...submitted, binding: next } }).status,
+    'no-consent');
+  for (const command of ['oui', { type: 'fixture:team-proposal' }, { type: 'fixture:publication-permit' },
+    { ...submitted.command, version: 1 }]) assert.equal(check({ command }), 'no-consent');
+  assert.equal(check({ context: { ...submitted.context, principal: 'fixture:reader' } }), 'no-consent');
+  assert.equal(check({ context: { ...submitted.context, project: 'fixture:other' } }), 'no-consent');
+  for (const change of [{ cap: 41 }, { goal: 'fixture:other' }, { digest: 'a'.repeat(64) },
+    { revision: 'fixture:r2' }, { mission: 'other' }, { mandate: 'fixture:mandate/v2' }]) {
+    assert.equal(check({ binding: { ...current, ...change } }), 'stale-consent');
+  }
+});
+
 test('explicit fixture is deterministic and never reports operational verification', () => {
   const first = runSimulation(['--fixture']);
   assert.deepEqual(runSimulation(['--fixture']), first);
@@ -59,4 +80,16 @@ test('no verifier means no discovery, reservation or synthetic publication', () 
     budget: { limit: 100, spent: 0, reserved: 0 },
     publication: { initial: 'not-attempted', observed: 'not-attempted', receipt: null, count: 0 },
   });
+});
+
+test('fixed consent refusal, absence and staleness block before any accounting or receipt', () => {
+  for (const [mode, status] of [['refused', 'refused'], ['no-consent', 'no-consent'], ['stale-consent', 'stale-consent']]) {
+    const reply = runSimulation(['--scenario', mode]);
+    assert.equal(reply.code, 0);
+    const result = JSON.parse(reply.output);
+    assert.deepEqual(result.consent, { status });
+    assert.deepEqual(result.budget, { limit: 100, spent: 0, reserved: 0 });
+    assert.deepEqual(result.publication, { initial: 'not-attempted', observed: 'not-attempted', receipt: null, count: 0 });
+    assert.equal(result.operational, false);
+  }
 });

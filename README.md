@@ -26,3 +26,5 @@ La mémoire simulée vérifie la portée, la révocation, la provenance, la vali
 La composition d’équipe simulée choisit un acteur par rôle nécessaire pour deux profils fictifs. Sans vérificateur indépendant ou plafond suffisant, elle refuse de produire une proposition ; aucun modèle n’est invoqué.
 
 `npm run simulate -- --scenario no-verifier` refuse la proposition : budget inchangé, aucune publication tentée. Un plan ne crée aucun mandat.
+
+Les scénarios `refused`, `no-consent` et `stale-consent` refusent le départ de mission avant réservation. L’accord typé porte sur la version, le périmètre, le plafond et l’empreinte de la proposition synthétique courante. Il ne vaut pas autorisation réelle et ne remplace pas l’autorisation séparée de publication.
