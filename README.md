@@ -22,3 +22,5 @@ Exemple : `npm run simulate -- --scenario ack-lost`. Le reçu de livraison est s
 Les tests de supervision exercent deux adaptateurs de fixture sur un état commun, une proposition lisible et des commandes approuver/refuser typées. Ils ne constituent ni une interface réseau ni une authentification, un stockage durable ou une autorisation d'agir.
 
 La mémoire simulée vérifie la portée, la révocation, la provenance, la validité des preuves et les suppressions avant de restaurer une vue. Elle ne contient pas de base ni de sauvegarde réelle.
+
+La composition d’équipe simulée choisit un acteur par rôle nécessaire pour deux profils fictifs. Sans vérificateur indépendant ou plafond suffisant, elle refuse de produire une proposition ; aucun modèle n’est invoqué.
