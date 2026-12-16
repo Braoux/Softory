@@ -12,6 +12,7 @@ Références : constitution adoptée, cahier des charges v0.1.0 adopté (PR #4).
 | Exécution | Capacité, Environnement, DemandeAction, DécisionContrôle, Effet | Contrôler et tracer les actions |
 | Qualité | Critère, Preuve, Vérification, Livrable, DécisionValidation | Établir la réussite sans auto-validation |
 | Connaissances | Mémoire, Connaissance, Provenance, Contestation, RetourExpérience | Qualifier et cloisonner |
+| Collaboration | Message, Décision, Arbitrage | Authentifier la provenance et documenter les désaccords sans pouvoir de mandat |
 | Supervision | Événement, Journal, Interruption, Incident, PointContrôle | Observer, arrêter, réconcilier |
 
 ## Relations et identités
