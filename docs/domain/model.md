@@ -33,3 +33,6 @@ ProjetConnecté, DiagnosticÉtabli, GouvernanceApprouvée, PropositionÉmise, Mi
 
 ## Questions à approfondir
 Frontières transactionnelles des réservations et révocations; sémantique des effets externes; granularité des critères et preuves; modèle de menace; contrats d'interopérabilité. Les agrégats, diagrammes détaillés, règles de concurrence et scénarios négatifs seront développés dans les documents associés. Aucun choix d'architecture arrêté.
+
+
+Les [transitions de référence](transitions.md) précisent les messages, les gardes et les scénarios de concurrence. Elles font foi sur les descriptions résumées. Le modèle reste candidat.
