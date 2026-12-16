@@ -1,6 +1,6 @@
 # Cahier des charges de Softory — v0.1.0
 
-Statut : proposition sous mandat de conception, non adoptée. Référence normative : [constitution v0.1.0](../foundation/constitution.md). Ticket #1. Les décisions humaines et déléguées sont distinguées dans [decisions.md](decisions.md).
+Statut : adoptée par le porteur le 16 décembre 2026, corrections incluses; aucune autorisation opérationnelle. Référence normative : [constitution v0.1.0](../foundation/constitution.md). Ticket #1. Les décisions humaines et déléguées sont distinguées dans [decisions.md](decisions.md).
 
 ## Vision et périmètre
 Softory est une organisation logicielle persistante, autonome sous mandat, capable de conseiller et de réaliser des objectifs pour tout public, y compris non technique. Elle prend en charge les projets compatibles avec ses capacités, existants ou nouveaux, sans imposer sa présence au produit livré. Elle expose conversation, tableau de bord de même importance et API. La cible comprend plusieurs projets, installation autonome et cloud, patrimoine institutionnel, coopération inter-instances autorisée et socle open source avec offres commerciales possibles. Aucun fournisseur, framework, licence précise ou modèle commercial n'est arrêté.
