@@ -138,3 +138,105 @@ fi
 grep -q 'ERROR:  softory_fixture_intentional_failure' "$run/failpoint.log"
 expect_committed_state
 echo 'PostgreSQL 16 fixture: verified overlapping sessions, one reservation and intent, and failpoint rollback.'
+
+# Separate, transaction-only authority experiment. "in_flight" is an inert
+# database marker; there is no transport, provider, or dispatch outside SQL.
+sql softory_order_setup <<'SQL'
+CREATE TABLE fixture_authority (
+  scope integer PRIMARY KEY,
+  generation integer NOT NULL,
+  lease integer NOT NULL,
+  active boolean NOT NULL
+);
+CREATE TABLE fixture_handoff_intent (
+  scope integer PRIMARY KEY REFERENCES fixture_authority(scope),
+  state text NOT NULL CHECK (state IN ('reserved', 'cancelled', 'in_flight', 'reconciled')),
+  handoff_generation integer
+);
+INSERT INTO fixture_authority VALUES (1, 1, 101, true), (2, 1, 201, true), (3, 5, 302, true);
+INSERT INTO fixture_handoff_intent(scope, state) VALUES (1, 'reserved'), (2, 'reserved'), (3, 'reserved');
+
+CREATE FUNCTION fixture_stop(p_scope integer, p_generation integer, p_lease integer)
+RETURNS boolean LANGUAGE plpgsql AS $$
+BEGIN
+  UPDATE fixture_authority SET active = false, generation = generation + 1, lease = lease + 1
+   WHERE scope = p_scope AND active AND generation = p_generation AND lease = p_lease;
+  IF NOT FOUND THEN RETURN false; END IF;
+  UPDATE fixture_handoff_intent SET state = 'cancelled'
+   WHERE scope = p_scope AND state = 'reserved';
+  RETURN true;
+END $$;
+
+CREATE FUNCTION fixture_handoff(p_scope integer, p_generation integer, p_lease integer)
+RETURNS boolean LANGUAGE plpgsql AS $$
+DECLARE
+  authority fixture_authority%ROWTYPE;
+BEGIN
+  SELECT * INTO authority FROM fixture_authority WHERE scope = p_scope FOR UPDATE;
+  IF NOT FOUND OR NOT authority.active OR authority.generation <> p_generation
+     OR authority.lease <> p_lease THEN RETURN false; END IF;
+  UPDATE fixture_handoff_intent SET state = 'in_flight', handoff_generation = p_generation
+   WHERE scope = p_scope AND state = 'reserved';
+  RETURN FOUND;
+END $$;
+SQL
+
+ordered_fixture() {
+  local winner_sql=$1 loser_sql=$2 gate_key=$3
+  mkfifo "$run/gate-$gate_key"
+  exec {gate}<>"$run/gate-$gate_key"
+  sql softory_order_controller <"$run/gate-$gate_key" >"$run/controller-$gate_key.log" 2>&1 &
+  control_pid=$!
+  printf 'SELECT pg_advisory_lock(%d);\n' "$gate_key" >&"$gate"
+  check_until "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING(pid)
+    WHERE a.application_name='softory_order_controller' AND l.locktype='advisory' AND l.granted" 1
+  sql softory_order_first >"$run/first-$gate_key.log" 2>&1 <<SQL &
+BEGIN ISOLATION LEVEL READ COMMITTED;
+$winner_sql
+SELECT pg_advisory_xact_lock($gate_key);
+COMMIT;
+SQL
+  worker_a=$!
+  check_until "SELECT count(*) FROM pg_stat_activity WHERE application_name='softory_order_first'
+    AND wait_event_type='Lock' AND wait_event='advisory'" 1
+  sql softory_order_second >"$run/second-$gate_key.log" 2>&1 <<SQL &
+BEGIN ISOLATION LEVEL READ COMMITTED;
+$loser_sql
+COMMIT;
+SQL
+  worker_b=$!
+  check_until "SELECT count(*) FROM pg_stat_activity a, pg_stat_activity b
+    WHERE a.application_name='softory_order_first' AND b.application_name='softory_order_second'
+      AND a.pid=ANY(pg_blocking_pids(b.pid))" 1
+  printf 'SELECT pg_advisory_unlock(%d);\n\\q\n' "$gate_key" >&"$gate"
+  wait "$control_pid"; control_pid=
+  wait "$worker_a"; worker_a=
+  wait "$worker_b"; worker_b=
+  exec {gate}>&-
+}
+
+# The gate forces both PostgreSQL sessions to overlap for each order.
+ordered_fixture 'SELECT fixture_stop(1,1,101);' 'SELECT fixture_handoff(1,1,101);' 840015
+grep -qx 't' "$run/first-840015.log"
+grep -qx 'f' "$run/second-840015.log"
+ordered_fixture 'SELECT fixture_handoff(2,1,201);' 'SELECT fixture_stop(2,1,201);' 840016
+grep -qx 't' "$run/first-840016.log"
+grep -qx 't' "$run/second-840016.log"
+
+# Fresh sessions see no old-generation handoff in scope 1; scope 2 keeps its
+# original in-flight generation after stop. Wrong version/lease do not mutate.
+[[ "$(sql softory_order_verify -c "SELECT s.scope, a.active, a.generation, s.state,
+    COALESCE(s.handoff_generation, 0) FROM fixture_authority a
+    JOIN fixture_handoff_intent s USING(scope) WHERE s.scope < 3 ORDER BY s.scope")" \
+  == $'1|f|2|cancelled|0\n2|f|2|in_flight|1' ]]
+[[ "$(sql softory_order_verify -c 'SELECT fixture_handoff(3,4,302), fixture_handoff(3,5,301)')" == 'f|f' ]]
+[[ "$(sql softory_order_verify -c 'SELECT state FROM fixture_handoff_intent WHERE scope=3')" == 'reserved' ]]
+
+# Explicit synthetic reconciliation is separate from stop. Do not infer a
+# real outcome from this state change, and do not replay a handoff.
+[[ "$(sql softory_reconcile -c "WITH changed AS (
+  UPDATE fixture_handoff_intent SET state='reconciled'
+   WHERE scope=2 AND state='in_flight' AND handoff_generation=1 RETURNING scope
+) SELECT count(*) FROM changed")" == 1 ]]
+[[ "$(sql softory_order_verify -c 'SELECT fixture_handoff(2,1,201)')" == 'f' ]]
+echo 'PostgreSQL 16 authority fixture: verified both overlapping stop/handoff orders, stale authority denial, and explicit local reconciliation.'
