@@ -59,4 +59,6 @@ Source STR : [validation](https://github.com/Braoux/Softory/issues/1#issuecommen
 | DEL-008 | Réconciliation des effets externes avant reprise | Éviter duplications |
 | DEL-009 | Seuils de performance et coûts définis avant exploitation | Pas de chiffres arbitraires |
 
+DEL-010 : intégrer dès le MVP l'évaluation automatique et la contestation des connaissances, et préciser les critères de délégation, gouvernance, arrêt et arbitrage. Correction constitutionnelle soumise à validation humaine avant fusion.
+
 Les exigences détaillées de requirements.md constituent les autres choix délégués, avec justification par références constitutionnelles et critères. Les choix d'architecture et licence précise restent ouverts.
