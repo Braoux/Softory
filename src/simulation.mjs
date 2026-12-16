@@ -1,3 +1,4 @@
+import { checkFixtureConsent, fixtureConsentSubject, fixtureMandate } from './consent-fixture.mjs';
 import { planFixtureTeam } from './team-fixture.mjs';
 import { createFixture, reserve, markUnknown, reconcile } from './mission.mjs';
 import { discoverFixture, prepareChange, verifyFixture, createPublicationFixture,
@@ -12,7 +13,7 @@ const FIXTURE = 'softory-local-v1';
  */
 export function runSimulation(args) {
   if (args.length === 2 && args[0] === '--scenario' &&
-      ['nominal', 'revoked', 'ack-lost', 'no-verifier'].includes(args[1])) {
+      ['nominal', 'revoked', 'ack-lost', 'no-verifier', 'refused', 'no-consent', 'stale-consent'].includes(args[1])) {
     return { code: 0, output: JSON.stringify(runScenario(args[1])) };
   }
   if (args.length !== 1 || args[0] !== '--fixture') {
@@ -39,11 +40,10 @@ function runScenario(kind) {
   const authorizedCap = 40;
   const plan = planFixtureTeam({ profile: 'fixture:logic-change', cap: authorizedCap,
     verifierAvailable: kind !== 'no-verifier' });
-  if (plan.type === 'fixture:proposal-refused') {
-    return { mode: 'simulation', operational: false, externalEffects: 0, scenario: kind, plan,
-      budget: { limit: budget.limit, spent: budget.spent, reserved: budget.reserved },
-      publication: { initial: 'not-attempted', observed: 'not-attempted', receipt: null, count: 0 } };
-  }
+  const halted = (extra = {}) => ({ mode: 'simulation', operational: false, externalEffects: 0,
+    scenario: kind, plan, ...extra, budget: { limit: budget.limit, spent: budget.spent, reserved: budget.reserved },
+    publication: { initial: 'not-attempted', observed: 'not-attempted', receipt: null, count: 0 } });
+  if (plan.type === 'fixture:proposal-refused') return halted();
   const implementer = plan.team.find(member => member.role === 'implementer');
   const verifier = plan.team.find(member => member.role === 'verifier');
   // Explicit fixture mapping; a proposed role does not grant authorization.
@@ -54,12 +54,21 @@ function runScenario(kind) {
       plan.cap !== authorizedCap || authorizedCap > budget.limit) throw new Error('inconsistent fixture team');
   const snapshot = discoverFixture();
   const candidate = prepareChange(snapshot);
+  const mandate = fixtureMandate(candidate);
+  const submitted = kind === 'no-consent' ? undefined : {
+    binding: kind === 'stale-consent' ? { ...mandate, revision: 'fixture:r9' } : mandate,
+    context: { project: mandate.project, principal: mandate.principal },
+    command: { type: 'decide', proposal: 'fixture:proposal', version: 0, consentFor: fixtureConsentSubject(mandate),
+      decision: kind === 'refused' ? 'refused' : 'approved' },
+  };
+  const consent = checkFixtureConsent({ current: mandate, submitted });
+  if (consent.status !== 'granted') return halted({ consent });
   const verification = verifyFixture(candidate, {
     principal: reviewer, role: 'fixture:verifier', criteria: 'fixture:status-ready/v1',
   });
   const principal = authorizedImplementer;
   const layers = ['instance', 'project', 'mission'];
-  const request = { principal, instance: 'demo-i', project: 'demo-p', mission: 'demo-m',
+  const request = { principal, instance: mandate.instance, project: mandate.project, mission: mandate.mission,
     key: 'one', digest: candidate.digest, action: 'simulate:plan', amount: authorizedCap };
   // Fixture mandate is fixed independently of the team chosen above.
   const allowed = new Map([
@@ -89,7 +98,7 @@ function runScenario(kind) {
   const observed = recorded.status === 'unknown'
     ? reconcilePublication(recorded.fixture, candidate, verification, permit) : recorded;
   return { mode: 'simulation', operational: false, externalEffects: 0, scenario: kind,
-    discoveryRevision: snapshot.revision, planDigest: candidate.digest, plan,
+    discoveryRevision: snapshot.revision, planDigest: candidate.digest, plan, consent,
     budget: { limit: reconciled.state.limit, spent: reconciled.state.spent, reserved: reconciled.state.reserved },
     publication: { initial: recorded.status, observed: observed.status, receipt: observed.receipt,
       count: observed.fixture.receipts.size } };
