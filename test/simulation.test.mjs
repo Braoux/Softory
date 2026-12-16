@@ -37,6 +37,7 @@ test('CLI simulation exercises permission, accounted planning and synthetic deli
     assert.deepEqual(result.budget, { limit: 100, spent: 15, reserved: 0 });
     assert.equal(result.plan.type, 'fixture:team-proposal');
     assert.equal(result.plan.executed, false);
+    assert.equal(result.plan.cap, 40);
     assert.ok(result.plan.proposedUnits <= result.plan.cap && result.plan.cap <= result.budget.limit);
     assert.notEqual(result.plan.team.find(member => member.role === 'implementer').agentId,
       result.plan.team.find(member => member.role === 'verifier').agentId);

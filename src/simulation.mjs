@@ -36,7 +36,8 @@ export function runSimulation(args) {
 // Fixed test data only. Callers cannot supply a repository, cost, authority, or action.
 function runScenario(kind) {
   const budget = createFixture(100);
-  const plan = planFixtureTeam({ profile: 'fixture:logic-change', cap: 40,
+  const authorizedCap = 40;
+  const plan = planFixtureTeam({ profile: 'fixture:logic-change', cap: authorizedCap,
     verifierAvailable: kind !== 'no-verifier' });
   if (plan.type === 'fixture:proposal-refused') {
     return { mode: 'simulation', operational: false, externalEffects: 0, scenario: kind, plan,
@@ -49,8 +50,8 @@ function runScenario(kind) {
   const verifierPrincipals = new Map([['fixture:reviewer', 'fixture:independent-reviewer']]);
   const reviewer = verifierPrincipals.get(verifier?.agentId);
   const authorizedImplementer = 'fixture:implementer';
-  if (implementer?.agentId !== authorizedImplementer || !reviewer || reviewer === implementer.agentId || plan.proposedUnits > plan.cap ||
-      plan.cap > budget.limit) throw new Error('inconsistent fixture team');
+  if (implementer?.agentId !== authorizedImplementer || !reviewer || reviewer === implementer.agentId || plan.proposedUnits > authorizedCap ||
+      plan.cap !== authorizedCap || authorizedCap > budget.limit) throw new Error('inconsistent fixture team');
   const snapshot = discoverFixture();
   const candidate = prepareChange(snapshot);
   const verification = verifyFixture(candidate, {
@@ -59,7 +60,7 @@ function runScenario(kind) {
   const principal = authorizedImplementer;
   const layers = ['instance', 'project', 'mission'];
   const request = { principal, instance: 'demo-i', project: 'demo-p', mission: 'demo-m',
-    key: 'one', digest: candidate.digest, action: 'simulate:plan', amount: plan.cap };
+    key: 'one', digest: candidate.digest, action: 'simulate:plan', amount: authorizedCap };
   // Fixture mandate is fixed independently of the team chosen above.
   const allowed = new Map([
     [authorizedImplementer, 'simulate:plan'], ['fixture:accounting-reviewer', 'simulate:reconcile'],
