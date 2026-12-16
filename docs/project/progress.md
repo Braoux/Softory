@@ -48,3 +48,9 @@ Prochaine tranche non opérationnelle utile : faire converger la transaction de 
 - #25 / #24 : équipe minimale synthétique, vérification distincte et plafond. Relecture de `37e8927` ; correction de l'entrée non structurée au commit `3d4a6b0`, 23 tests applicatifs locaux, aucun fournisseur de modèle.
 - Nouvelle combinaison locale : #25 `37e8927` + #20 `838afdb` + #21 `87c3561` + #23 `4d3bdf3` → arbre `2a1fa2b1088c99ef252de7b5f6645b33ca243fcd`, 30 tests locaux, matrice 50/50 et scénario nominal/échec vérifiables ; PostgreSQL reste exécuté séparément en CI. Ne pas attribuer ce résultat à un futur commit ou à l'intégration sur main.
 - Reprise autorisée : relire/observer les CI aux têtes courantes, puis brancher l'admission et le plan dans un chemin uniquement simulé avec preuve de refus et dossier de mission complet. Le premier test d'un exécuteur réel reste bloqué sur l'isolation vérifiable ; ne pas la désactiver ni accéder à un dépôt client.
+
+### Dernier point de reprise de la session
+
+- #25 `72974ab` relie la proposition d'équipe au chemin de mission synthétique. Le scénario `npm run simulate -- --scenario no-verifier` refuse avant découverte/réservation/publication : 0 consommé, 0 réservé et 0 reçu. Les autorisations de test restent définies indépendamment de la proposition. 24 tests applicatifs locaux, vérification à suivre sur la CI et la relecture de cette tête.
+- `main` est toujours `1bf538c` ; #5/#6 et les PR de vérification restent ouvertes. Aucun merge, déploiement, accès client ou consommation fournisseur engagé.
+- Poste de reprise : tester en CI et en arbre synthétique les branches exactes ; poursuivre la convergence admission/réservation avec le scénario local sans fournisseur. L'adoption, les droits d'exploitation et un bac réel isolé sont indépendants des résultats verts.
