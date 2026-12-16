@@ -29,3 +29,9 @@ Ce journal décrit un chantier candidat, pas une autorisation d'exploitation. Gi
 | Référence livraison #17 | Expérience Git local : 2 tests, marqueur atomique sous SHA attendu, aucun marqueur après changement de tête | Aucun GitHub client, ni preuve du couplage publication et lecture distante |
 
 Le poste de préparation n'a pas /dev/kvm ; le test Bubblewrap sans privilèges refuse la création du réseau isolé. Ne pas contourner ces restrictions et ne pas activer l'exécuteur. Prochaine tranche possible : qualifier les règles de mémoire et de restauration sur fixtures et préparer les critères d'un bac de démonstration isolé. Les identifiants de services réels, la licence et les droits d'activation restent hors mandat autonome.
+
+### Reprise la plus récente
+
+- #22 `07b36ff` : 20 tests reproduits sur clone propre. La mémoire synthétique lie le contenu et la provenance à une preuve et à la tête de restauration ; même identifiant/révision ne suffit pas. Ne change pas la confiance du stockage réel.
+- #20 `856c3f5` ajoute une sauvegarde logique réellement restaurée en quarantaine sur la fixture PostgreSQL. Vérifier la CI et le journal exacts avant de la déclarer validée ; l'expérience ne démontre ni purge physique ni confinement d'un worker client.
+- Maintenir les workflows d'expérimentation séparés pour que #21 et #23 n'écrasent pas mutuellement leurs vérifications. Le présent fichier est le journal de reprise de référence ; ne pas le modifier en branches parallèles. Les observations propres au stockage restent dans #20 et le README de l'expérience.
