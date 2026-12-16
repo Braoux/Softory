@@ -12,6 +12,7 @@ Références : constitution adoptée, cahier des charges v0.1.0 adopté (PR #4).
 | Exécution | Capacité, Environnement, DemandeAction, DécisionContrôle, Effet | Contrôler et tracer les actions |
 | Qualité | Critère, Preuve, Vérification, Livrable, DécisionValidation | Établir la réussite sans auto-validation |
 | Connaissances | Mémoire, Connaissance, Provenance, Contestation, RetourExpérience | Qualifier et cloisonner |
+| Collaboration | Message, Décision, Arbitrage | Authentifier la provenance et documenter les désaccords sans pouvoir de mandat |
 | Supervision | Événement, Journal, Interruption, Incident, PointContrôle | Observer, arrêter, réconcilier |
 
 ## Relations et identités
@@ -33,3 +34,6 @@ ProjetConnecté, DiagnosticÉtabli, GouvernanceApprouvée, PropositionÉmise, Mi
 
 ## Questions à approfondir
 Frontières transactionnelles des réservations et révocations; sémantique des effets externes; granularité des critères et preuves; modèle de menace; contrats d'interopérabilité. Les agrégats, diagrammes détaillés, règles de concurrence et scénarios négatifs seront développés dans les documents associés. Aucun choix d'architecture arrêté.
+
+
+Les [transitions de référence](transitions.md) précisent les messages, les gardes et les scénarios de concurrence. Elles font foi sur les descriptions résumées. Le modèle reste candidat.
