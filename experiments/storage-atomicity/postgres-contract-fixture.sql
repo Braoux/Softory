@@ -101,9 +101,15 @@ BEGIN
      OR (SELECT reserved FROM storage_contract_fixture.scope_state WHERE scope='project-a') <> 60 THEN
     RAISE EXCEPTION 'fixture same-scope idempotency failed';
   END IF;
-  IF storage_contract_fixture.prepare('project-b','actor-fixture','grant-b',9,'req',digest_b,20) <> 'prepared'
-     OR (SELECT reserved FROM storage_contract_fixture.scope_state WHERE scope='project-b') <> 20 THEN
+  IF storage_contract_fixture.prepare('project-b','actor-fixture','grant-b',9,'req',digest_b,20) <> 'prepared' THEN
     RAISE EXCEPTION 'fixture idempotency leaked across scopes';
+  END IF;
+  -- Separate the mutating call from its observation: a single SQL expression
+  -- need not evaluate that function before a sibling SELECT or refresh its snapshot.
+  IF (SELECT reserved FROM storage_contract_fixture.scope_state WHERE scope='project-b') <> 20
+     OR (SELECT count(*) FROM storage_contract_fixture.intent WHERE scope='project-b') <> 1
+     OR (SELECT reserved FROM storage_contract_fixture.scope_state WHERE scope='project-a') <> 60 THEN
+    RAISE EXCEPTION 'fixture independent scope balance was not persisted';
   END IF;
 
   -- Mark local ambiguity, never perform an external call or release a hold.
