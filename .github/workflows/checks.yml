@@ -19,3 +19,5 @@ jobs:
       - run: npm test
       - run: npm run simulate -- --fixture
       - run: python3 scripts/check_mvp_traceability.py
+      - name: Transaction de référence sur dépôt synthétique
+        run: python3 -B experiments/local-git-fixture/test_demo.py -v
