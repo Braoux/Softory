@@ -1,0 +1,20 @@
+# Expérience locale #14 : réservation et intention atomiques
+Ce test utilise Python 3.11+ (bibliothèque standard), des données fictives et un fichier SQLite temporaire. Aucun réseau ni connecteur. Depuis la racine :
+
+```sh
+python3 experiments/storage-atomicity/test_sqlite_reservation.py -v
+```
+
+Deux connexions réelles demandent chacune 70 unités sur un budget de 100. Des événements synchronisent une première transaction au point précédant le commit et une seconde connexion qui observe réellement le verrou d'écriture. Après libération du verrou, la seconde tente à nouveau et reçoit un refus métier. Une nouvelle connexion doit lire exactement une intention et 70 unités réservées. Deux pannes injectées, après la réservation puis après l'insertion de l'intention, ne doivent rien laisser après rollback. La réservation suivante doit pouvoir utiliser tout le reste du budget.
+
+L'expérience vérifie ces oracles sous SQLite, qui ne permet qu'un écrivain à la fois. Elle ne démontre ni les garanties de concurrence PostgreSQL, ni l'idempotence de restitution, ni la résistance à une coupure d'alimentation, ni l'ordre arrêt/remise externe. Une panne injectée est une exception locale, pas une panne du processus ou de la machine. Rien ici ne constitue un adaptateur de production.
+
+## Contre-épreuve PostgreSQL 16
+
+`bash scripts/experiment_pg_reservation.sh` crée un cluster éphémère hors production (utilisateur ordinaire, socket Unix privé sans écoute TCP, aucune clé ni paquet à télécharger). Il attend d'observer les verrous des deux sessions avant de libérer l'écriture : deux demandes de 60 pour une capacité de 100 doivent produire exactement 60 et une intention. Une exception après les deux écritures doit conserver cet état. La CI Ubuntu standard du dépôt public observe ce test ; à la rédaction, seuls le contrôle de syntaxe Bash et les essais SQLite ont été exécutés localement. Confirmer l'exécution PostgreSQL dans la PR. Aucun test de départ externe, révocation, migration, crash machine ou restauration.
+
+Une deuxième section de l'expérience PostgreSQL impose les deux ordres arrêt/remise avec chevauchement observable des sessions. Un vieux bail ou une génération périmée ne peuvent pas modifier l'état ; une remise fictive déjà engagée nécessite une transition de rapprochement distincte. La « remise » est exclusivement un marqueur SQL, pas un envoi ou un contrôle prouvé du transport. Aucun résultat à extrapoler à un fournisseur.
+
+La troisième section crée un véritable dump logique de données synthétiques, le restaure dans une base de quarantaine locale et teste les droits d'un rôle en lecture. Autorité absente/ancienne : aucune projection. Après application des règles actuelles, seule la ligne encore autorisée est visible, pas celles supprimées ou révoquées. Ce test n'établit ni purge physique des archives, ni continuité après panne de l'hôte, ni exploitation réelle. Vérifier la CI du changement exact.
+
+Enfin, le contrat d'admission local exige une autorité de fixture active de la génération courante avant toute réservation ou lecture d'un reçu. Une clé de requête est isolée par portée, acteur et type d'opération ; un digest ou montant modifié est refusé. Un résultat inconnu conserve la réserve et la révocation empêche aussi la restitution d'un reçu, sans effacer le coût réservé. L'expérience ne traite pas de l'identité réelle, de la hiérarchie des budgets ou de l'amorçage d'un transport.

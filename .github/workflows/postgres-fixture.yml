@@ -1,0 +1,18 @@
+name: PostgreSQL fixture (optional experiment)
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/postgres-fixture.yml"
+      - "scripts/experiment_pg_reservation.sh"
+      - "experiments/storage-atomicity/postgres-contract-fixture.sql"
+permissions:
+  contents: read
+jobs:
+  postgres-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with:
+          persist-credentials: false
+      - run: bash scripts/experiment_pg_reservation.sh

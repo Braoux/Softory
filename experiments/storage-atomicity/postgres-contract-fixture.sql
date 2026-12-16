@@ -1,0 +1,133 @@
+-- Synthetic PostgreSQL preparation contract. No authentication of a real caller,
+-- external calls, real grants, or operational activation. All effect paths stop
+-- at a local intent row. Apply in the disposable private cluster only.
+CREATE SCHEMA storage_contract_fixture;
+CREATE TABLE storage_contract_fixture.scope_state (
+  scope text PRIMARY KEY,
+  generation integer NOT NULL CHECK (generation > 0),
+  cap integer NOT NULL CHECK (cap > 0),
+  reserved integer NOT NULL DEFAULT 0 CHECK (reserved BETWEEN 0 AND cap)
+);
+CREATE TABLE storage_contract_fixture.grant_state (
+  grant_id text PRIMARY KEY,
+  scope text NOT NULL REFERENCES storage_contract_fixture.scope_state(scope),
+  actor text NOT NULL,
+  capability text NOT NULL,
+  generation integer NOT NULL,
+  active boolean NOT NULL
+);
+CREATE TABLE storage_contract_fixture.intent (
+  scope text NOT NULL REFERENCES storage_contract_fixture.scope_state(scope),
+  actor text NOT NULL,
+  request_key text NOT NULL,
+  digest text NOT NULL,
+  units integer NOT NULL CHECK (units > 0),
+  prepared_generation integer NOT NULL,
+  state text NOT NULL CHECK (state IN ('prepared', 'unknown')),
+  PRIMARY KEY (scope, actor, request_key)
+);
+-- The capability/command type is fixed by this entry point. Production must
+-- source actor and generation through authority, not accept an agent assertion.
+-- Grant or generation changes must serialize against the same scope lock.
+CREATE FUNCTION storage_contract_fixture.prepare(
+  p_scope text, p_actor text, p_grant text, p_generation integer,
+  p_request_key text, p_digest text, p_units integer
+) RETURNS text LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+DECLARE
+  authority storage_contract_fixture.scope_state%ROWTYPE;
+  seen storage_contract_fixture.intent%ROWTYPE;
+BEGIN
+  IF p_scope IS NULL OR p_actor IS NULL OR p_grant IS NULL OR p_generation IS NULL
+     OR p_request_key IS NULL OR p_request_key !~ '^[a-z0-9-]{1,48}$'
+     OR p_digest IS NULL OR p_digest !~ '^[0-9a-f]{64}$'
+     OR p_units IS NULL OR p_units <= 0 THEN
+    RETURN 'denied-input';
+  END IF;
+
+  SELECT * INTO authority FROM storage_contract_fixture.scope_state
+    WHERE scope = p_scope FOR UPDATE;
+  IF NOT FOUND OR authority.generation <> p_generation OR NOT EXISTS (
+    SELECT 1 FROM storage_contract_fixture.grant_state
+    WHERE grant_id = p_grant AND scope = p_scope AND actor = p_actor
+      AND capability = 'fixture.reserve' AND generation = authority.generation AND active
+  ) THEN RETURN 'denied-authority'; END IF;
+
+  -- Never read or return a prior receipt until current authority was checked.
+  SELECT * INTO seen FROM storage_contract_fixture.intent
+    WHERE scope = p_scope AND actor = p_actor AND request_key = p_request_key;
+  IF FOUND THEN
+    IF seen.digest <> p_digest OR seen.units <> p_units THEN RETURN 'denied-idempotency'; END IF;
+    RETURN 'duplicate-' || seen.state;
+  END IF;
+
+  IF p_units > authority.cap - authority.reserved THEN RETURN 'denied-budget'; END IF;
+  UPDATE storage_contract_fixture.scope_state SET reserved = reserved + p_units WHERE scope = p_scope;
+  INSERT INTO storage_contract_fixture.intent VALUES
+    (p_scope, p_actor, p_request_key, p_digest, p_units, authority.generation, 'prepared');
+  RETURN 'prepared';
+END $$;
+
+INSERT INTO storage_contract_fixture.scope_state (scope, generation, cap) VALUES
+  ('project-a', 4, 100), ('project-b', 9, 100);
+INSERT INTO storage_contract_fixture.grant_state VALUES
+  ('grant-a', 'project-a', 'actor-fixture', 'fixture.reserve', 4, true),
+  ('grant-revoked', 'project-a', 'actor-fixture', 'fixture.reserve', 4, false),
+  ('grant-b', 'project-b', 'actor-fixture', 'fixture.reserve', 9, true),
+  ('grant-read', 'project-a', 'actor-fixture', 'fixture.read', 4, true);
+
+DO $$
+DECLARE
+  digest_a text := repeat('a', 64);
+  digest_b text := repeat('b', 64);
+BEGIN
+  IF storage_contract_fixture.prepare('project-a','actor-fixture',NULL,4,'req',digest_a,60) <> 'denied-input'
+     OR storage_contract_fixture.prepare('project-a','actor-fixture','absent',4,'req',digest_a,60) <> 'denied-authority'
+     OR storage_contract_fixture.prepare('project-a','actor-fixture','grant-revoked',4,'req',digest_a,60) <> 'denied-authority'
+     OR storage_contract_fixture.prepare('project-a','actor-fixture','grant-b',4,'req',digest_a,60) <> 'denied-authority'
+     OR storage_contract_fixture.prepare('project-a','actor-fixture','grant-read',4,'req',digest_a,60) <> 'denied-authority'
+     OR storage_contract_fixture.prepare('project-a','other-actor','grant-a',4,'req',digest_a,60) <> 'denied-authority'
+     OR storage_contract_fixture.prepare('project-a','actor-fixture','grant-a',3,'req',digest_a,60) <> 'denied-authority'
+     OR EXISTS (SELECT 1 FROM storage_contract_fixture.intent)
+     OR EXISTS (SELECT 1 FROM storage_contract_fixture.scope_state WHERE reserved <> 0) THEN
+    RAISE EXCEPTION 'fixture authority or denial invariant failed';
+  END IF;
+  IF storage_contract_fixture.prepare('project-a','actor-fixture','grant-a',4,'req',digest_a,60) <> 'prepared' THEN
+    RAISE EXCEPTION 'fixture authorization failed';
+  END IF;
+  IF storage_contract_fixture.prepare('project-a','actor-fixture','grant-a',4,'req',digest_a,60) <> 'duplicate-prepared'
+     OR storage_contract_fixture.prepare('project-a','actor-fixture','grant-a',4,'req',digest_b,60) <> 'denied-idempotency'
+     OR storage_contract_fixture.prepare('project-a','actor-fixture','grant-a',4,'req',digest_a,61) <> 'denied-idempotency'
+     OR (SELECT count(*) FROM storage_contract_fixture.intent WHERE scope='project-a') <> 1
+     OR (SELECT reserved FROM storage_contract_fixture.scope_state WHERE scope='project-a') <> 60 THEN
+    RAISE EXCEPTION 'fixture same-scope idempotency failed';
+  END IF;
+  IF storage_contract_fixture.prepare('project-b','actor-fixture','grant-b',9,'req',digest_b,20) <> 'prepared' THEN
+    RAISE EXCEPTION 'fixture idempotency leaked across scopes';
+  END IF;
+  -- Separate the mutating call from its observation: a single SQL expression
+  -- need not evaluate that function before a sibling SELECT or refresh its snapshot.
+  IF (SELECT reserved FROM storage_contract_fixture.scope_state WHERE scope='project-b') <> 20
+     OR (SELECT count(*) FROM storage_contract_fixture.intent WHERE scope='project-b') <> 1
+     OR (SELECT reserved FROM storage_contract_fixture.scope_state WHERE scope='project-a') <> 60 THEN
+    RAISE EXCEPTION 'fixture independent scope balance was not persisted';
+  END IF;
+
+  -- Mark local ambiguity, never perform an external call or release a hold.
+  UPDATE storage_contract_fixture.intent SET state='unknown' WHERE scope='project-a' AND request_key='req';
+  IF storage_contract_fixture.prepare('project-a','actor-fixture','grant-a',4,'req',digest_a,60) <> 'duplicate-unknown'
+     OR storage_contract_fixture.prepare('project-a','actor-fixture','grant-a',4,'req-new',digest_a,41) <> 'denied-budget'
+     OR (SELECT reserved FROM storage_contract_fixture.scope_state WHERE scope='project-a') <> 60 THEN
+    RAISE EXCEPTION 'fixture unknown outcome released or replayed';
+  END IF;
+
+  UPDATE storage_contract_fixture.scope_state SET generation=5 WHERE scope='project-a';
+  IF storage_contract_fixture.prepare('project-a','actor-fixture','grant-a',5,'req',digest_a,60) <> 'denied-authority' THEN
+    RAISE EXCEPTION 'fixture old grant generation was accepted as current';
+  END IF;
+  UPDATE storage_contract_fixture.grant_state SET active=false WHERE grant_id='grant-a';
+  IF storage_contract_fixture.prepare('project-a','actor-fixture','grant-a',4,'req',digest_a,60) <> 'denied-authority'
+     OR storage_contract_fixture.prepare('project-a','actor-fixture','grant-a',5,'req',digest_a,60) <> 'denied-authority'
+     OR (SELECT reserved FROM storage_contract_fixture.scope_state WHERE scope='project-a') <> 60 THEN
+    RAISE EXCEPTION 'fixture revocation disclosed a receipt or released a hold';
+  END IF;
+END $$;

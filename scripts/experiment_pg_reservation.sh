@@ -1,0 +1,358 @@
+#!/usr/bin/env bash
+# Experiment only: synthetic reservation and durable intent, never a provider call.
+set -euo pipefail
+
+bin=/usr/lib/postgresql/16/bin
+for tool in initdb pg_ctl psql; do
+  [[ -x "$bin/$tool" ]] || { echo "PostgreSQL 16 executable absent: $tool" >&2; exit 1; }
+done
+[[ "$(id -u)" -ne 0 ]] || { echo 'Run as an ordinary user, not root.' >&2; exit 1; }
+umask 077
+run=$(mktemp -d /tmp/softory-pg.XXXXXXXX)
+control_pid= worker_a= worker_b=
+cleanup() {
+  local pid
+  for pid in "$control_pid" "$worker_a" "$worker_b"; do
+    if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; fi
+  done
+  if [[ -f "$run/data/postmaster.pid" ]]; then
+    "$bin/pg_ctl" -D "$run/data" -m immediate -w -t 10 stop || {
+      echo 'Failed to stop PostgreSQL; preserving private cluster for diagnosis.' >&2
+      return 1
+    }
+  fi
+  for pid in "$control_pid" "$worker_a" "$worker_b"; do
+    if [[ -n "$pid" ]]; then wait "$pid" 2>/dev/null || true; fi
+  done
+  rm -rf -- "$run"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+mkdir "$run/socket"
+account=$(id -un)
+env -i "PATH=$bin:/usr/bin:/bin" LC_ALL=C "$bin/initdb" \
+  -D "$run/data" --no-sync --locale=C --encoding=UTF8 \
+  --auth-local=peer --auth-host=reject --username="$account" >"$run/init.log"
+env -i "PATH=$bin:/usr/bin:/bin" LC_ALL=C "$bin/pg_ctl" \
+  -D "$run/data" -l "$run/server.log" -w -t 15 \
+  -o "-c listen_addresses='' -c unix_socket_directories='$run/socket' -c unix_socket_permissions=0700 -c statement_timeout=10000 -c idle_in_transaction_session_timeout=10000" start
+
+sql() {
+  local application=$1
+  shift
+  timeout --kill-after=2s 15s env -i "PATH=$bin:/usr/bin:/bin" LC_ALL=C \
+    PGCONNECT_TIMEOUT=3 "PGAPPNAME=$application" "$bin/psql" \
+    -X -w -v ON_ERROR_STOP=1 -At -h "$run/socket" -U "$account" -d postgres "$@"
+}
+check_until() {
+  local predicate=$1 expected=$2 deadline=$((SECONDS + 7))
+  while (( SECONDS < deadline )); do
+    if [[ "$(sql softory_observer -c "$predicate")" == "$expected" ]]; then return 0; fi
+    sleep 0.05
+  done
+  echo "Timed out waiting for fixture state: $expected" >&2
+  return 1
+}
+
+sql softory_setup <<'SQL'
+CREATE TABLE budget (
+  id integer PRIMARY KEY,
+  cap integer NOT NULL,
+  reserved integer NOT NULL CHECK (reserved BETWEEN 0 AND cap)
+);
+CREATE TABLE durable_intent (
+  request_id text PRIMARY KEY,
+  budget_id integer NOT NULL REFERENCES budget(id),
+  units integer NOT NULL CHECK (units > 0)
+);
+INSERT INTO budget VALUES (1, 100, 0);
+SQL
+
+mkfifo "$run/gate"
+exec {gate}<>"$run/gate"
+sql softory_controller <"$run/gate" >"$run/controller.log" 2>&1 &
+control_pid=$!
+printf '%s\n' 'SELECT pg_advisory_lock(840014);' >&"$gate"
+check_until "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING(pid)
+ WHERE a.application_name='softory_controller' AND l.locktype='advisory' AND l.granted" 1
+
+sql softory_a >"$run/a.log" 2>&1 <<'SQL' &
+BEGIN ISOLATION LEVEL READ COMMITTED;
+WITH confirmed AS (
+  UPDATE budget SET reserved = reserved + 60 WHERE id = 1 AND reserved + 60 <= cap RETURNING id
+)
+INSERT INTO durable_intent SELECT 'request-a', id, 60 FROM confirmed;
+SELECT pg_advisory_xact_lock(840014);
+COMMIT;
+SQL
+worker_a=$!
+check_until "SELECT count(*) FROM pg_stat_activity
+ WHERE application_name='softory_a' AND wait_event_type='Lock' AND wait_event='advisory'" 1
+
+sql softory_b >"$run/b.log" 2>&1 <<'SQL' &
+BEGIN ISOLATION LEVEL READ COMMITTED;
+WITH confirmed AS (
+  UPDATE budget SET reserved = reserved + 60 WHERE id = 1 AND reserved + 60 <= cap RETURNING id
+)
+INSERT INTO durable_intent SELECT 'request-b', id, 60 FROM confirmed;
+COMMIT;
+SQL
+worker_b=$!
+check_until "SELECT count(*) FROM pg_stat_activity a, pg_stat_activity b
+ WHERE a.application_name='softory_a' AND b.application_name='softory_b'
+ AND a.pid=ANY(pg_blocking_pids(b.pid))" 1
+printf '%s\n' 'SELECT pg_advisory_unlock(840014);' '\q' >&"$gate"
+wait "$control_pid"; control_pid=
+wait "$worker_a"; worker_a=
+wait "$worker_b"; worker_b=
+exec {gate}>&-
+
+expect_committed_state() {
+  [[ "$(sql softory_verify -c "SELECT reserved || ':' ||
+    (SELECT COALESCE(string_agg(request_id || '/' || units, ',' ORDER BY request_id), '')
+      FROM durable_intent) FROM budget WHERE id=1")" == '60:request-a/60' ]]
+}
+expect_committed_state
+
+# Reject a transaction after both writes: another session must see neither.
+if sql softory_failpoint >"$run/failpoint.log" 2>&1 <<'SQL'
+BEGIN;
+WITH confirmed AS (
+  UPDATE budget SET reserved = reserved + 30 WHERE id = 1 AND reserved + 30 <= cap RETURNING id
+)
+INSERT INTO durable_intent SELECT 'request-failpoint', id, 30 FROM confirmed;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM durable_intent WHERE request_id='request-failpoint')
+     OR (SELECT reserved FROM budget WHERE id=1) <> 90 THEN
+    RAISE EXCEPTION 'fixture failpoint not reached';
+  END IF;
+  RAISE EXCEPTION 'softory_fixture_intentional_failure';
+END $$;
+COMMIT;
+SQL
+then
+  echo 'Failpoint unexpectedly committed.' >&2
+  exit 1
+fi
+grep -q 'ERROR:  softory_fixture_intentional_failure' "$run/failpoint.log"
+expect_committed_state
+echo 'PostgreSQL 16 fixture: verified overlapping sessions, one reservation and intent, and failpoint rollback.'
+
+# Separate, transaction-only authority experiment. "in_flight" is an inert
+# database marker; there is no transport, provider, or dispatch outside SQL.
+sql softory_order_setup <<'SQL'
+CREATE TABLE fixture_authority (
+  scope integer PRIMARY KEY,
+  generation integer NOT NULL,
+  lease integer NOT NULL,
+  active boolean NOT NULL
+);
+CREATE TABLE fixture_handoff_intent (
+  scope integer PRIMARY KEY REFERENCES fixture_authority(scope),
+  state text NOT NULL CHECK (state IN ('reserved', 'cancelled', 'in_flight', 'reconciled')),
+  handoff_generation integer
+);
+INSERT INTO fixture_authority VALUES (1, 1, 101, true), (2, 1, 201, true), (3, 5, 302, true);
+INSERT INTO fixture_handoff_intent(scope, state) VALUES (1, 'reserved'), (2, 'reserved'), (3, 'reserved');
+
+CREATE FUNCTION fixture_stop(p_scope integer, p_generation integer, p_lease integer)
+RETURNS boolean LANGUAGE plpgsql AS $$
+BEGIN
+  UPDATE fixture_authority SET active = false, generation = generation + 1, lease = lease + 1
+   WHERE scope = p_scope AND active AND generation = p_generation AND lease = p_lease;
+  IF NOT FOUND THEN RETURN false; END IF;
+  UPDATE fixture_handoff_intent SET state = 'cancelled'
+   WHERE scope = p_scope AND state = 'reserved';
+  RETURN true;
+END $$;
+
+CREATE FUNCTION fixture_handoff(p_scope integer, p_generation integer, p_lease integer)
+RETURNS boolean LANGUAGE plpgsql AS $$
+DECLARE
+  authority fixture_authority%ROWTYPE;
+BEGIN
+  SELECT * INTO authority FROM fixture_authority WHERE scope = p_scope FOR UPDATE;
+  IF NOT FOUND OR NOT authority.active OR authority.generation <> p_generation
+     OR authority.lease <> p_lease THEN RETURN false; END IF;
+  UPDATE fixture_handoff_intent SET state = 'in_flight', handoff_generation = p_generation
+   WHERE scope = p_scope AND state = 'reserved';
+  RETURN FOUND;
+END $$;
+SQL
+
+ordered_fixture() {
+  local winner_sql=$1 loser_sql=$2 gate_key=$3
+  mkfifo "$run/gate-$gate_key"
+  exec {gate}<>"$run/gate-$gate_key"
+  sql softory_order_controller <"$run/gate-$gate_key" >"$run/controller-$gate_key.log" 2>&1 &
+  control_pid=$!
+  printf 'SELECT pg_advisory_lock(%d);\n' "$gate_key" >&"$gate"
+  check_until "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING(pid)
+    WHERE a.application_name='softory_order_controller' AND l.locktype='advisory' AND l.granted" 1
+  sql softory_order_first >"$run/first-$gate_key.log" 2>&1 <<SQL &
+BEGIN ISOLATION LEVEL READ COMMITTED;
+$winner_sql
+SELECT pg_advisory_xact_lock($gate_key);
+COMMIT;
+SQL
+  worker_a=$!
+  check_until "SELECT count(*) FROM pg_stat_activity WHERE application_name='softory_order_first'
+    AND wait_event_type='Lock' AND wait_event='advisory'" 1
+  sql softory_order_second >"$run/second-$gate_key.log" 2>&1 <<SQL &
+BEGIN ISOLATION LEVEL READ COMMITTED;
+$loser_sql
+COMMIT;
+SQL
+  worker_b=$!
+  check_until "SELECT count(*) FROM pg_stat_activity a, pg_stat_activity b
+    WHERE a.application_name='softory_order_first' AND b.application_name='softory_order_second'
+      AND a.pid=ANY(pg_blocking_pids(b.pid))" 1
+  printf 'SELECT pg_advisory_unlock(%d);\n\\q\n' "$gate_key" >&"$gate"
+  wait "$control_pid"; control_pid=
+  wait "$worker_a"; worker_a=
+  wait "$worker_b"; worker_b=
+  exec {gate}>&-
+}
+
+# The gate forces both PostgreSQL sessions to overlap for each order.
+ordered_fixture 'SELECT fixture_stop(1,1,101);' 'SELECT fixture_handoff(1,1,101);' 840015
+grep -qx 't' "$run/first-840015.log"
+grep -qx 'f' "$run/second-840015.log"
+ordered_fixture 'SELECT fixture_handoff(2,1,201);' 'SELECT fixture_stop(2,1,201);' 840016
+grep -qx 't' "$run/first-840016.log"
+grep -qx 't' "$run/second-840016.log"
+
+# Fresh sessions see no old-generation handoff in scope 1; scope 2 keeps its
+# original in-flight generation after stop. Wrong version/lease do not mutate.
+[[ "$(sql softory_order_verify -c "SELECT s.scope, a.active, a.generation, s.state,
+    COALESCE(s.handoff_generation, 0) FROM fixture_authority a
+    JOIN fixture_handoff_intent s USING(scope) WHERE s.scope < 3 ORDER BY s.scope")" \
+  == $'1|f|2|cancelled|0\n2|f|2|in_flight|1' ]]
+[[ "$(sql softory_order_verify -c 'SELECT fixture_handoff(3,4,302), fixture_handoff(3,5,301)')" == 'f|f' ]]
+[[ "$(sql softory_order_verify -c 'SELECT state FROM fixture_handoff_intent WHERE scope=3')" == 'reserved' ]]
+
+# Explicit synthetic reconciliation is separate from stop. Do not infer a
+# real outcome from this state change, and do not replay a handoff.
+[[ "$(sql softory_reconcile -c "WITH changed AS (
+  UPDATE fixture_handoff_intent SET state='reconciled'
+   WHERE scope=2 AND state='in_flight' AND handoff_generation=1 RETURNING scope
+) SELECT count(*) FROM changed")" == 1 ]]
+[[ "$(sql softory_order_verify -c 'SELECT fixture_handoff(2,1,201)')" == 'f' ]]
+echo 'PostgreSQL 16 authority fixture: verified both overlapping stop/handoff orders, stale authority denial, and explicit local reconciliation.'
+
+# Real local logical backup/restore of synthetic rows. The quarantined database
+# shares only the private Unix-socket cluster: nothing is exposed to a worker.
+[[ -x "$bin/pg_dump" ]] || { echo 'PostgreSQL 16 executable absent: pg_dump' >&2; exit 1; }
+sql softory_backup_source <<'SQL'
+CREATE SCHEMA fixture_archive;
+CREATE TABLE fixture_archive.records (id text PRIMARY KEY, statement text NOT NULL);
+INSERT INTO fixture_archive.records VALUES
+  ('deleted', 'synthetic deletion fixture'), ('kept', 'synthetic visible fixture'),
+  ('revoked', 'synthetic revocation fixture');
+CREATE TABLE fixture_live_authority (
+  id text PRIMARY KEY, epoch integer NOT NULL, read_allowed boolean NOT NULL, tombstone boolean NOT NULL
+);
+INSERT INTO fixture_live_authority VALUES
+  ('deleted', 1, true, false), ('kept', 1, true, false), ('revoked', 1, true, false);
+CREATE ROLE fixture_backup_reader NOLOGIN;
+CREATE DATABASE softory_quarantine TEMPLATE template0;
+SQL
+timeout --kill-after=2s 15s env -i "PATH=$bin:/usr/bin:/bin" LC_ALL=C \
+  PGCONNECT_TIMEOUT=3 "$bin/pg_dump" -w -h "$run/socket" -U "$account" -d postgres \
+  --schema=fixture_archive --no-owner --no-acl >"$run/fixture-backup.sql"
+authority_csv() {
+  sql softory_backup_source -c 'COPY (SELECT id, epoch, read_allowed, tombstone FROM fixture_live_authority ORDER BY id) TO STDOUT WITH (FORMAT csv)'
+}
+authority_csv >"$run/fixture-authority-stale.csv"
+sql softory_backup_source -c "UPDATE fixture_live_authority SET epoch=2,
+  read_allowed=(id <> 'revoked'), tombstone=(id = 'deleted')"
+authority_csv >"$run/fixture-authority-current.csv"
+
+quarantine() {
+  sql softory_quarantine -d softory_quarantine "$@"
+}
+quarantine --single-transaction -f "$run/fixture-backup.sql"
+quarantine <<'SQL'
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+REVOKE ALL ON SCHEMA fixture_archive FROM PUBLIC, fixture_backup_reader;
+CREATE SCHEMA fixture_projection;
+CREATE TABLE fixture_projection.authority (
+  id text PRIMARY KEY, epoch integer NOT NULL, read_allowed boolean NOT NULL, tombstone boolean NOT NULL
+);
+CREATE TABLE fixture_projection.release_gate (
+  singleton boolean PRIMARY KEY CHECK (singleton), expected_epoch integer NOT NULL, reviewed_epoch integer
+);
+-- Epoch 2 is the authoritative generation required by this synthetic test.
+INSERT INTO fixture_projection.release_gate VALUES (true, 2, NULL);
+CREATE VIEW fixture_projection.visible AS
+ SELECT r.id, r.statement
+ FROM fixture_archive.records r
+ JOIN fixture_projection.authority a USING(id)
+ JOIN fixture_projection.release_gate g ON a.epoch = g.expected_epoch
+ WHERE g.reviewed_epoch = g.expected_epoch AND a.read_allowed AND NOT a.tombstone;
+GRANT USAGE ON SCHEMA fixture_projection TO fixture_backup_reader;
+GRANT SELECT ON fixture_projection.visible TO fixture_backup_reader;
+SQL
+
+reader_records() {
+  quarantine -q -c "SET ROLE fixture_backup_reader;
+    SELECT id || ':' || statement FROM fixture_projection.visible ORDER BY id"
+}
+expect_quarantined() {
+  local rows
+  rows=$(reader_records) || return 1
+  [[ -z "$rows" ]]
+}
+expect_quarantined
+# The fixture reader cannot bypass the empty projection through the restored table.
+if quarantine -q -c 'SET ROLE fixture_backup_reader; SELECT id FROM fixture_archive.records' \
+  >"$run/quarantine-read.log" 2>&1; then
+  echo 'Quarantine reader unexpectedly read archived data.' >&2
+  exit 1
+fi
+grep -q 'permission denied for schema fixture_archive' "$run/quarantine-read.log"
+
+load_authority() {
+  local source=$1
+  {
+    printf '%s\n' 'BEGIN;' 'UPDATE fixture_projection.release_gate SET reviewed_epoch=NULL;' \
+      'TRUNCATE fixture_projection.authority;' \
+      'COPY fixture_projection.authority (id, epoch, read_allowed, tombstone) FROM STDIN WITH (FORMAT csv);'
+    cat "$source"
+    printf '%s\n' '\.' 'COMMIT;'
+  } | quarantine -q
+}
+admit_fixture() {
+  quarantine -q -c 'WITH admitted AS (
+    UPDATE fixture_projection.release_gate g SET reviewed_epoch=expected_epoch
+    WHERE EXISTS (SELECT 1 FROM fixture_archive.records)
+      AND NOT EXISTS (
+        SELECT 1 FROM fixture_archive.records r
+        LEFT JOIN fixture_projection.authority a USING(id)
+        WHERE a.epoch IS DISTINCT FROM g.expected_epoch
+      )
+    RETURNING singleton
+  ) SELECT count(*) FROM admitted'
+}
+# Both missing and outdated authority fail closed. Only after loading current
+# controls can the reader see the authorized survivor, and no suppressed row.
+[[ "$(admit_fixture)" == 0 ]]
+load_authority "$run/fixture-authority-stale.csv"
+[[ "$(admit_fixture)" == 0 ]]
+expect_quarantined
+load_authority "$run/fixture-authority-current.csv"
+expect_quarantined
+[[ "$(admit_fixture)" == 1 ]]
+[[ "$(reader_records)" == 'kept:synthetic visible fixture' ]]
+echo 'PostgreSQL 16 recovery fixture: local backup restored into quarantine; stale authority rejected and only the authorized survivor projected.'
+
+# Test the local-only scoped preparation contract, not external dispatch.
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+sql softory_prepare_contract --single-transaction \
+  -f "$script_dir/../experiments/storage-atomicity/postgres-contract-fixture.sql"
+# Observe the committed preparation from a fresh session.
+[[ "$(sql softory_prepare_verify -c "SELECT s.reserved, i.state, i.prepared_generation
+  FROM storage_contract_fixture.scope_state s JOIN storage_contract_fixture.intent i USING(scope)
+  WHERE s.scope='project-a' AND i.request_key='req'")" == '60|unknown|4' ]]
+echo 'PostgreSQL 16 scoped contract fixture: authoritative typed grants, one scoped intent, and an unknown outcome retaining its hold.'
