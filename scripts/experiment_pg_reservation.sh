@@ -346,3 +346,13 @@ expect_quarantined
 [[ "$(admit_fixture)" == 1 ]]
 [[ "$(reader_records)" == 'kept:synthetic visible fixture' ]]
 echo 'PostgreSQL 16 recovery fixture: local backup restored into quarantine; stale authority rejected and only the authorized survivor projected.'
+
+# Test the local-only scoped preparation contract, not external dispatch.
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+sql softory_prepare_contract --single-transaction \
+  -f "$script_dir/../experiments/storage-atomicity/postgres-contract-fixture.sql"
+# Observe the committed preparation from a fresh session.
+[[ "$(sql softory_prepare_verify -c "SELECT s.reserved, i.state, i.prepared_generation
+  FROM storage_contract_fixture.scope_state s JOIN storage_contract_fixture.intent i USING(scope)
+  WHERE s.scope='project-a' AND i.request_key='req'")" == '60|unknown|4' ]]
+echo 'PostgreSQL 16 scoped contract fixture: authoritative typed grants, one scoped intent, and an unknown outcome retaining its hold.'

@@ -4,6 +4,7 @@ on:
     paths:
       - ".github/workflows/postgres-fixture.yml"
       - "scripts/experiment_pg_reservation.sh"
+      - "experiments/storage-atomicity/postgres-contract-fixture.sql"
 permissions:
   contents: read
 jobs:
