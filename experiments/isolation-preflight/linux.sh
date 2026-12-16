@@ -13,7 +13,10 @@ for tool in bwrap cc timeout; do
 done
 
 umask 077
-scratch=$(mktemp -d /tmp/softory-preflight.XXXXXXXX)
+if ! scratch=$(mktemp -d /tmp/softory-preflight.XXXXXXXX 2>/dev/null); then
+  echo 'status=scratch-unavailable'
+  exit 2
+fi
 trap 'rm -rf -- "$scratch"' EXIT
 printf 'softory-inside-fixture\n' >"$scratch/inside"
 printf 'softory-outside-fixture\n' >"$scratch/outside"

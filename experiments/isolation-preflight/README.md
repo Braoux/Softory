@@ -17,7 +17,7 @@ Renvoyer uniquement la ligne `status=...` :
 |---|---|
 | `preflight-passed` | Le namespace demandé démarre et les deux lectures de fixture sont conformes. |
 | `baseline-permission-denied`, `baseline-failed`, `network-namespace-denied` ou `network-probe-failed` | Le poste n'a pas fourni cette preuve ; ne pas retirer de garde ni changer de permissions pour faire passer le test. |
-| `missing-prerequisite` ou `static-compiler-unavailable` | Ce préflight n'a pas pu démarrer ; aucune conclusion sur l'isolation du poste. |
+| `missing-prerequisite`, `static-compiler-unavailable` ou `scratch-unavailable` | Ce préflight n'a pas pu démarrer ; aucune conclusion sur l'isolation du poste. |
 | `preflight-failed` | Une lecture de contrôle n'a pas respecté l'attendu ; garder l'exécuteur désactivé. |
 
 Un succès n'autorise ni le lancement d'un exécuteur Softory, ni l'utilisation d'un dépôt client. Il ne prouve pas l'absence de fuite, l'isolation des processus en général, la coupure de tâches réelles, les limites de ressources ou la séparation des clés.

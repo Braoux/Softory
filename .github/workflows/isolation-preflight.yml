@@ -25,7 +25,7 @@ jobs:
           printf '%s\n' "$result"
           case "$code:$result" in
             0:status=preflight-passed*) ;;
-            2:status=missing-prerequisite*|2:status=static-compiler-unavailable)
+            2:status=missing-prerequisite*|2:status=static-compiler-unavailable|2:status=scratch-unavailable)
               echo 'Runner prerequisites unavailable: no isolation result' ;;
             3:status=baseline-permission-denied*|3:status=baseline-failed*|3:status=network-namespace-denied*|3:status=network-probe-failed*)
               echo 'Runner isolation capability not demonstrated' ;;
