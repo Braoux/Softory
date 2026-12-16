@@ -16,3 +16,16 @@ Ce journal décrit un chantier candidat, pas une autorisation d'exploitation. Gi
 - #10 / #13 (`ce6c600`) : socle Node local et CI sans clé ; fixture nominale déterministe et mode réel refusé. Deux tests locaux confirmés par relecture distincte ; exécution GitHub Actions `49913213241` du même commit réussie. Ne démontre pas l'isolation d'un exécuteur.
 - #11 : candidat en mémoire, couches d'autorité, réservations, déduplication et réconciliation d'un effet incertain sous autorité distincte de l'exécutant. Les transitions internes ne constituent pas une API exposable. Cinq tests locaux ; stockage transactionnel, clôture concurrente et exécution réelle non vérifiés.
 - La suite est priorisée dans #12 (parcours simulé), #14 (persistance et reprise), #15 (isolation et vérification), #16 (interfaces/mémoire), #17 (barrière finale). Dépôt réel et dépenses restent interdits sans leur mandat propre et preuves.
+
+### Vérifications des incréments et limites d'exploitation
+
+| Périmètre | Révision / résultat vérifié | Reste ouvert |
+|---|---|---|
+| Domaine et architecture | #5 `87b2abe`, #6 `a36dec8` : relectures distinctes ; matrice 50/50 | Pas d'adoption déduite |
+| Socle / mission / parcours | #13 `ce6c600`, #18 `5f33a61`, #19 `43639f0` : CI verte et vérifications indépendantes locales 2/5/9 tests | Mandats, connecteurs et ressources opérationnels absents |
+| Stockage #14 | #20 `7930e41`, CI `49914391541` : réservation, rollback, deux ordres arrêt/remise simulée et bail périmé ; SQLite 2 tests locaux | Pas de remise réelle, crash machine, restauration ou preuve d'exclusivité d'un émetteur externe |
+| Preuve #15 | #21 `87c3561` : 3 tests, pipe à deux processus, relecture distincte et CI verte | Aucune identité de confiance ; confinement du runner non vérifié |
+| Supervision #16 | #22 `eb401a9` : 14 tests et CI verte, décision simulée partagée | Pas de persistance ni d'identité réelle, qualifications de mémoire restantes |
+| Référence livraison #17 | Expérience Git local : 2 tests, marqueur atomique sous SHA attendu, aucun marqueur après changement de tête | Aucun GitHub client, ni preuve du couplage publication et lecture distante |
+
+Le poste de préparation n'a pas /dev/kvm ; le test Bubblewrap sans privilèges refuse la création du réseau isolé. Ne pas contourner ces restrictions et ne pas activer l'exécuteur. Prochaine tranche possible : qualifier les règles de mémoire et de restauration sur fixtures et préparer les critères d'un bac de démonstration isolé. Les identifiants de services réels, la licence et les droits d'activation restent hors mandat autonome.
