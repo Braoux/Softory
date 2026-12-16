@@ -15,3 +15,6 @@ Tracer les 50 exigences MVP vers modules et tests; préciser modèle de menace, 
 ## Barrières par incrément
 
 Commencer par un socle local sans secrets, accès réseau à l'exécution ni fournisseur réel. Enchaîner un scénario simulé bout en bout avec doubles et preuve de contrôle, puis seulement le connecteur lecture sur dépôt de démonstration autorisé. Le bac d'essai de publication doit être distinct d'un projet réel et de Softory lui-même. Une PR d'application cliente n'est pas une autorisation de fusion, de déploiement ou d'activation de Softory. Les limites de coût chiffrées, la capacité de coupure et la revue indépendante portent sur la révision activée. Pour un point bloqué, maintenir les autres incréments en simulation sans prétendre lever la barrière.
+
+## Reprise
+[Journal versionné](../project/progress.md) · [ADR runtime](adr/0001-runtime.md) · [ADR stockage](adr/0002-storage.md) · [ADR isolation](adr/0003-isolation.md).

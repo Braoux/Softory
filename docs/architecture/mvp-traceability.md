@@ -6,7 +6,7 @@ Source normative : [cahier adopté](../specifications/requirements.md). Rôles d
 |---|---|---|---|
 | PRO-001 | UI/ORCH/GOV | T-PRO-001 | Demande ambiguë : demande de clarification et zéro engagement. |
 | PRO-002 | UI/ORCH/GOV | T-PRO-002 | Consentement accessible : affiche objectif risques coûts droits et résultat du refus. |
-| PRO-003 | UI/ORCH/GOV | T-PRO-003 | Décision du chat retrouvée dans le tableau après reconnexion. |
+| PRO-003 | UI/ORCH/GOV | T-PRO-003 | Décision visible dans les deux sens après reconnexion ; droit absent refusé par l'API commune. |
 | INT-001 | PROJ/GW/GOV | T-INT-001 | Découverte avec droit lecture : compteur de mutations à zéro. |
 | INT-002 | PROJ/GW/GOV | T-INT-002 | Diagnostic : références fichiers et SHA, une lacune reste inconnue. |
 | INT-003 | PROJ/GW/GOV | T-INT-003 | Contrat incomplet ou non validé : écriture refusée. |
@@ -34,23 +34,23 @@ Source normative : [cahier adopté](../specifications/requirements.md). Rôles d
 | EXE-004 | GW/GOV/ISO/RES | T-EXE-004 | Réservations concurrentes : plafond jamais dépassé. |
 | EXE-005 | GW/GOV/ISO/RES | T-EXE-005 | Approbation critique générique ou autre digest : refus. |
 | EXE-006 | GW/GOV/ISO/RES | T-EXE-006 | Arrêt avant départ et départ avant arrêt : refus ou confinement vérifiables en cascade. |
-| EXE-007 | GW/GOV/ISO/RES | T-EXE-007 | Droits de mission contraires à une règle projet : refus attribué et versionné. |
-| EXE-008 | GW/GOV/ISO/RES | T-EXE-008 | Écriture autorisée seulement sur espace isolé et branche dédiée. |
+| EXE-007 | GW/GOV/ISO/RES | T-EXE-007 | Contrat contraire : refus attribué ; répétition après révocation : ni effet ni restitution du résultat. |
+| EXE-008 | GW/GOV/ISO/PROJ | T-EXE-008 | Écriture autorisée seulement sur espace isolé et branche dédiée. |
 | QUA-001 | QA/GW/ORG/DATA | T-QUA-001 | Auteur seul : validation refusée. |
 | QUA-002 | QA/GW/ORG/DATA | T-QUA-002 | Changer SHA ou environnement pertinent : preuve périmée. |
-| QUA-003 | QA/GW/ORG/DATA | T-QUA-003 | Échec non-exécutable et non-applicable ne sont pas un succès et le test obligatoire manquant bloque. |
+| QUA-003 | QA/GW/ORG/DATA | T-QUA-003 | Réussi, échoué, non exécuté et non applicable restent distincts ; test obligatoire manquant, échoué ou déclaré hors périmètre sans autorité : blocage. |
 | QUA-004 | QA/GW/ORG/DATA | T-QUA-004 | Suppression de test obligatoire non approuvée : changement refusé. |
 | QUA-005 | QA/GW/ORG/DATA | T-QUA-005 | PR observée : tête exactement attestée et dossier résumé diff risques limites. |
 | QUA-006 | QA/GW/ORG/DATA | T-QUA-006 | Résultat validé : fusion et déploiement toujours refusés. |
 | QUA-007 | QA/GW/ORG/DATA | T-QUA-007 | Résultat partiel : échecs incertitude et coûts présents dans le rapport. |
 | QUA-008 | QA/GW/ORG/DATA | T-QUA-008 | Évaluation contextualisée enregistrée sans changer les permissions. |
 | SUP-001 | SUP/UI/GOV/DATA | T-SUP-001 | Vues autorisées retrouvées après déconnexion UI. |
-| SUP-002 | SUP/UI/GOV/DATA | T-SUP-002 | Ancien mandat révoqué : reprise refusée. |
+| SUP-002 | SUP/UI/GOV/DATA | T-SUP-002 | Dans chaque interface refuser, suspendre, arrêter ; reprise révoquée refusée après reconnexion. |
 | SUP-003 | SUP/UI/GOV/DATA | T-SUP-003 | Recherche trace par acteur mission et version sans secret. |
 | NFR-001 | OPS/DATA/GOV | T-NFR-001 | Identité non habilitée ne modifie ni noyau ni secrets ni preuves. |
-| NFR-002 | OPS/DATA/GOV | T-NFR-002 | Deux portées : accès aux données et ressources croisés refusés. |
-| NFR-003 | OPS/DATA/GOV | T-NFR-003 | Crash après création PR et avant réponse : observation unique sans duplication. |
-| NFR-004 | OPS/DATA/GOV | T-NFR-004 | Rapport rapproche allocations réserves dépenses et part incertaine. |
+| NFR-002 | GOV/KB/ISO/DATA | T-NFR-002 | Deux portées : accès aux données et ressources croisés refusés. |
+| NFR-003 | GW/ORCH/DATA | T-NFR-003 | Crash après création PR et avant réponse : observation unique sans duplication, observation inconcluante garde l'action bloquée. |
+| NFR-004 | RES/SUP/DATA | T-NFR-004 | Rapport rapproche allocations réserves dépenses et part incertaine. |
 | NFR-005 | OPS/DATA/GOV | T-NFR-005 | Versions exactes des composants politiques et environnement reconstituées. |
 | NFR-006 | OPS/DATA/GOV | T-NFR-006 | Installation propre reproduit le scénario, projet client fonctionne sans Softory. |
 | NFR-007 | OPS/DATA/GOV | T-NFR-007 | Restauration en quarantaine : aucun droit révoqué ou donnée supprimée ne revient. |
