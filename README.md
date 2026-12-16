@@ -20,3 +20,5 @@ La fixture de mission testée en mémoire distingue autorisation, réservation, 
 Exemple : `npm run simulate -- --scenario ack-lost`. Le reçu de livraison est synthétique et ne représente jamais une pull request GitHub.
 
 Les tests de supervision exercent deux adaptateurs de fixture sur un état commun, une proposition lisible et des commandes approuver/refuser typées. Ils ne constituent ni une interface réseau ni une authentification, un stockage durable ou une autorisation d'agir.
+
+La mémoire simulée vérifie la portée, la révocation, la provenance, la validité des preuves et les suppressions avant de restaurer une vue. Elle ne contient pas de base ni de sauvegarde réelle.
