@@ -2,7 +2,7 @@
 
 **Version :** 0.1.0  
 **Périmètre :** DEC-001 à DEC-054, [constitution](constitution.md) et [registre](decisions.md).  
-**Statut :** résolutions de cohérence acceptées par le porteur du projet ; formulation normative intégrale soumise à revue.  
+**Statut :** résolutions de cohérence acceptées par le porteur du projet ; formulation normative intégrale adoptée le 16 décembre 2026 ([PR #3](https://github.com/Braoux/Softory/pull/3)).  
 **Source de validation :** [commentaire d'audit dans l'issue #2](https://github.com/Braoux/Softory/issues/2#issuecomment-7785905033).
 
 ## Méthode et résultat
@@ -29,9 +29,9 @@ Aucune contradiction directe nécessitant l'abandon d'une décision n'a été id
 | AUD-10 | Auto-développement et noyau protégé | DEC-046, DEC-049, DEC-052 | L'usine produit des modifications candidates isolées, mais ne les active pas seule ; amendement formel pour les règles fondamentales. | 4, 26, 27 | Empêcher une version candidate de remplacer la version opérationnelle sans approbation. |
 | AUD-11 | Continuité et déconnexion | DEC-028, DEC-053 | Préserver le patrimoine autorisé sans contredire les règles de conservation, de suppression et de révocation. | 14, 18, 28 | Restaurer sans réactiver des accès retirés ni des données dont la conservation est interdite. |
 
-## Interprétations rédactionnelles soumises à revue
+## Interprétations rédactionnelles adoptées
 
-Les résolutions ci-dessus ont été acceptées. Les modalités ci-dessous précisent leur traduction normative et restent soumises à l'adoption du texte :
+Les résolutions ci-dessus ont été acceptées. Les modalités ci-dessous précisent leur traduction normative et ont été validées avec l'adoption du texte :
 
 - Une autorisation préalable explicite peut couvrir des catégories d'initiatives précisément définies, mais la proposition préalable reste obligatoire et aucune initiative hors couverture ne peut être exécutée.
 - L'indépendance de la vérification est une séparation effective de responsabilités et de contrôle, pas nécessairement un agent permanent ou un fournisseur de modèle distinct.
@@ -63,7 +63,8 @@ Les résolutions ci-dessus ont été acceptées. Les modalités ci-dessous préc
 - [x] Tensions de cohérence identifiées et résolutions acceptées.
 - [x] Proposition de constitution rédigée, avec invariants, justifications, contrôles attendus, glossaire et amendement.
 - [x] Couverture documentaire de chaque décision vérifiée.
-- [ ] Relecture humaine de la version intégrale, traitement des objections et adoption explicite.
-- [ ] Intégration autorisée dans la branche principale.
+- [x] Validation humaine explicite de la version intégrale.
+- [x] Autorisation humaine d'intégration dans la branche principale (fusion suivie dans la PR #3).
+- [ ] Vérification croisée avec le cahier des charges final du ticket #1.
 
 Aucun test d'exécution n'est réalisé par cet audit documentaire. Les contrôles décrits sont des obligations de conception et des critères futurs, pas des résultats de tests existants.
