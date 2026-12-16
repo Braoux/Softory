@@ -2,7 +2,7 @@
 Statut : proposition déléguée. Objectif : produire une PR vérifiée sur un dépôt existant sans fusion ni déploiement.
 
 ## Périmètre
-Une instance autonome, un projet de démonstration, un dépôt Git, une mission active à la fois, un connecteur de dépôt (GitHub candidat), un fournisseur de modèle autorisé derrière contrat interchangeable. Conversation et tableau de bord minimaux de même importance, API de supervision. Équipe dynamique, délégation bornée, vérification indépendante, mémoire cloisonnée, état durable, arrêt et restauration. Aucun accès production. Les 48 exigences M de requirements.md sont les conditions de livraison, pas des fonctionnalités déjà réalisées.
+Une instance autonome, un projet de démonstration, un dépôt Git, une mission active à la fois, un connecteur de dépôt (GitHub candidat), un fournisseur de modèle autorisé derrière contrat interchangeable. Conversation et tableau de bord minimaux de même importance, API de supervision. Équipe dynamique, délégation bornée, vérification indépendante, mémoire cloisonnée, état durable, arrêt et restauration. Aucun accès production. Les 50 exigences M de requirements.md sont les conditions de livraison, pas des fonctionnalités déjà réalisées.
 
 ## Scénario nominal
 1. Le propriétaire connecte un dépôt de test contenant une application et des tests existants avec accès initial de lecture.
