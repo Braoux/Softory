@@ -1,7 +1,7 @@
 # Constitution de Softory
 
-**Version :** 0.1.0 — proposition soumise à validation humaine  
-**Statut :** non adoptée ; ne constitue pas une autorisation opérationnelle  
+**Version :** 0.1.0  
+**Statut :** adoptée par le porteur du projet le 16 décembre 2026 ; ne constitue pas une autorisation opérationnelle  
 **Référence :** [issue #2](https://github.com/Braoux/Softory/issues/2), décisions DEC-001 à DEC-054  
 **Documents associés :** [registre des décisions](decisions.md) · [audit de cohérence](coherence-audit.md)
 
@@ -13,7 +13,7 @@ Softory n'est pas un agent unique, un fournisseur de modèles ni une architectur
 
 ## Portée et lecture normative
 
-Les articles définissent des invariants obligatoires pour toute capacité mise en service. « DOIT » et « NE DOIT PAS » expriment des obligations ; « PEUT » indique une faculté soumise aux règles supérieures ; « DEVRAIT » exprime une préférence justifiée, dont les écarts sont documentés. Les exemples, technologies, seuils et modalités d'implémentation ne sont pas normatifs sauf adoption explicite. Une capacité non implémentée ne peut être présentée comme conforme ou activée en contournant ses exigences. Les références DEC identifient les orientations validées ; les détails opérationnels de ce projet de texte restent soumis à la revue d'adoption.
+Les articles définissent des invariants obligatoires pour toute capacité mise en service. « DOIT » et « NE DOIT PAS » expriment des obligations ; « PEUT » indique une faculté soumise aux règles supérieures ; « DEVRAIT » exprime une préférence justifiée, dont les écarts sont documentés. Les exemples, technologies, seuils et modalités d'implémentation ne sont pas normatifs sauf adoption explicite. Une capacité non implémentée ne peut être présentée comme conforme ou activée en contournant ses exigences. Les références DEC identifient les orientations validées ; les détails opérationnels de ce texte ont été adoptés avec la présente version.
 
 ## I. Identité, finalité et autonomie
 
@@ -211,7 +211,7 @@ Softory DOIT pouvoir être installé sous forme d'instances indépendantes, chac
 
 ## X. Adoption et questions réservées
 
-Cette version est proposée à l'autorité humaine habilitée. Son adoption exige une revue explicite du texte, puis une intégration autorisée. Le registre conserve les 54 décisions et leur correspondance avec les articles ; l'audit documente les interprétations et points ouverts.
+Cette version a été explicitement validée par l'autorité humaine habilitée le 16 décembre 2026, qui a autorisé son intégration via la [PR #3](https://github.com/Braoux/Softory/pull/3). Le registre conserve les 54 décisions et leur correspondance avec les articles ; l'audit documente les interprétations et points ouverts.
 
 Le cahier des charges et les décisions architecturales devront préciser la portée du MVP, les autorités et délégations concrètes, les seuils de risque et de ressources, les durées de conservation, les critères d'indépendance, les mécanismes de contrôle, le modèle de déploiement et la licence. Aucun de ces choix techniques ou seuils n'est fixé par cette version.
 
@@ -219,4 +219,4 @@ Le cahier des charges et les décisions architecturales devront préciser la por
 
 | Version | Évolution | Statut |
 | --- | --- | --- |
-| 0.1.0 | Consolidation des 54 décisions fondatrices en 29 articles et glossaire | Proposition |
+| 0.1.0 | Consolidation des 54 décisions fondatrices en 29 articles et glossaire | Adoptée |
