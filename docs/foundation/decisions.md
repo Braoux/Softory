@@ -1,7 +1,7 @@
 # Registre des décisions fondatrices de Softory
 
-**Version :** 0.1.0 — associé à la proposition de constitution  
-**Statut :** 54 orientations validées par le porteur du projet ; rédaction normative soumise à adoption.  
+**Version :** 0.1.0 — associé à la constitution  
+**Statut :** 54 orientations validées par le porteur du projet ; rédaction normative adoptée par le porteur du projet le 16 décembre 2026 ([PR #3](https://github.com/Braoux/Softory/pull/3)).  
 **Source :** [issue #2](https://github.com/Braoux/Softory/issues/2), huit cycles de décision.
 
 Ce registre conserve les formulations consignées dans le ticket et les rattache aux articles de la [constitution](constitution.md). Une décision peut être mise en œuvre par plusieurs articles. Les articles et l'audit explicitent leurs interactions. Les orientations ne valent pas validation d'une stack ni autorisation d'exécution.
