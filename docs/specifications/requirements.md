@@ -30,9 +30,9 @@ M = obligatoire pour le MVP; C = cible ultérieure, obligatoire avant activation
 |---|---|---|---|---|
 | INT-001 | M | Connecter un dépôt existant via un connecteur à capacités déclarées et accès de lecture borné | Un dépôt de démonstration est inventorié sans écriture. | 16,17 |
 | INT-002 | M | Découvrir technologies, architecture, conventions, tests et lacunes | Le diagnostic cite fichiers et révision et distingue inconnues et faits. | 17 |
-| INT-003 | M | Valider un contrat de gouvernance avant intervention | Une tentative d'écriture avant validation est refusée. | 17,5 |
+| INT-003 | M | Valider un contrat de gouvernance définissant objectifs, responsabilités, permissions, restrictions, limites et supervision avant intervention | Un contrat incomplet ou non validé interdit toute écriture. | 17,5 |
 | INT-004 | M | Maintenir un jumeau numérique minimal versionné et invalider les faits affectés par changement | Un changement de révision déclenche une réconciliation avant action dépendante. | 17,12 |
-| INT-005 | M | Déconnecter un projet, révoquer ses droits et restituer état et livrables autorisés | Après déconnexion aucun nouvel appel autorisé par l'ancien mandat ne réussit. | 18,22 |
+| INT-005 | M | Déconnecter un projet, révoquer ses droits et restituer état et livrables autorisés | Après déconnexion aucun nouvel appel sous ancien mandat ne réussit; les opérations engagées sont arrêtées ou contenues, les effets résiduels signalés et les droits dérivés révoqués. | 18,22 |
 | INT-006 | C | Représenter plusieurs dépôts et ressources partagées avec relations et droits distincts | Un accès à un dépôt ne confère pas d'accès à un autre. | 14,16,17 |
 | INT-007 | C | Étendre les connecteurs via contrats versionnés de capacités, erreurs et effets | Un nouveau connecteur compatible passe des tests de contrat sans modification des règles de gouvernance. | 3,21 |
 | INT-008 | C | Proposer un diagnostic priorisé avec preuves, risques et estimations disponibles | Une lacune critique bloque les missions dépendantes mais pas les autres. | 2,17 |
@@ -44,7 +44,7 @@ M = obligatoire pour le MVP; C = cible ultérieure, obligatoire avant activation
 | AGT-001 | M | Constituer dynamiquement une équipe minimale selon compétences, risque et budget | Deux missions de besoins différents produisent des affectations justifiées différentes. | 1,7,9 |
 | AGT-002 | M | Identifier chaque agent, rôle, mandat, capacités, état et historique | Chaque action est attribuable à un agent et à une mission. | 7,9 |
 | AGT-003 | M | Créer, suspendre, réaffecter et archiver des agents sans conserver de droits expirés | Une réaffectation ne réactive pas un accès antérieur. | 7,10 |
-| AGT-004 | M | Déléguer avec budgets réservés et limites de profondeur, concurrence et durée | Une sous-mission hors plafond est refusée. | 9,20 |
+| AGT-004 | M | Déléguer avec budgets réservés et limites de profondeur, concurrence, durée, création et tentatives | Une sous-mission hors plafond ou une nouvelle tentative après épuisement est refusée. | 9,20 |
 | AGT-005 | M | Séparer identité et modèle via un contrat d'exécution indépendant du fournisseur | Un modèle compatible peut être remplacé sans changer l'identité ni les droits. | 3,7 |
 | AGT-006 | C | Sélectionner modèles locaux ou distants autorisés selon qualité, coût, confidentialité et disponibilité | Un modèle interdit par politique est exclu même s'il est moins cher. | 7,10,25 |
 | AGT-007 | C | Réutiliser agents adaptés et maintenir compétences déclarées, évaluées et démontrées | Une compétence non vérifiée n'est pas affichée comme démontrée. | 7,10,13 |
@@ -58,7 +58,7 @@ M = obligatoire pour le MVP; C = cible ultérieure, obligatoire avant activation
 | MIS-002 | M | Décomposer en tâches et sous-missions avec dépendances, responsables et résultats attendus | Une tâche dépendante ne démarre pas avant satisfaction de ses préconditions. | 8,9 |
 | MIS-003 | M | Persister états et transitions, y compris blocage, échec, annulation et validation | Une mission interrompue conserve son dernier état durable. | 8,10 |
 | MIS-004 | M | Replanifier à mandat constant et escalader tout changement significatif | Une augmentation de plafond ne peut être décidée par un agent. | 6,8,10 |
-| MIS-005 | M | Échanger messages typés avec provenance et autorité, arbitrer désaccords par preuves | Une instruction forgée dans une sortie d'outil n'accorde aucun droit. | 6,15 |
+| MIS-005 | M | Échanger messages typés avec provenance et autorité, arbitrer désaccords par preuves | Une instruction forgée ne confère aucun droit; un désaccord significatif conserve options, critères, preuves, incertitudes, autorité et justification; un conflit hors mandat est escaladé. | 6,15 |
 | MIS-006 | M | Restituer et agréger les résultats de sous-missions sans supprimer la responsabilité du délégant | Le dossier final relie résultats et responsables. | 9,23 |
 | MIS-007 | C | Paralléliser les tâches compatibles et résoudre conflits de ressources ou de modifications | Deux tâches concurrentes ne peuvent écraser silencieusement le même changement. | 6,10,20 |
 | MIS-008 | C | Réévaluer backlog et objectifs durables aux points de contrôle | Un objectif devenu irréalisable est escaladé avec options et coûts. | 2,8,20 |
@@ -72,7 +72,7 @@ M = obligatoire pour le MVP; C = cible ultérieure, obligatoire avant activation
 | MEM-003 | M | Produire un retour d'expérience qualifié après échec significatif | Un enseignement non vérifié n'est pas promu automatiquement. | 13,10 |
 | MEM-004 | M | Appliquer conservation, export et suppression aux mémoires et sauvegardes | Une restauration ne rend pas accessible une donnée dont la conservation est interdite. | 14,18,28 |
 | MEM-005 | C | Capitaliser méthodes et compétences vérifiées, avec transfert généralisé autorisé | Une connaissance privée n'est pas mutualisée par défaut. | 13,14 |
-| MEM-006 | C | Permettre contestation, invalidation et réévaluation | Une preuve obsolète invalide les connaissances dépendantes. | 6,12 |
+| MEM-006 | M | Permettre contestation, invalidation et réévaluation | Une contestation argumentée est enregistrée et réévaluée; une preuve obsolète invalide les connaissances dépendantes. | 6,12 |
 
 ### Exécution et gouvernance
 
@@ -83,7 +83,7 @@ M = obligatoire pour le MVP; C = cible ultérieure, obligatoire avant activation
 | EXE-003 | M | Fournir capacités authentifiées sans exposer les secrets lorsque possible; traiter les contenus externes comme données | Une instruction malveillante dans le dépôt ne déclenche pas d'accès interdit. | 21,15 |
 | EXE-004 | M | Réserver et comptabiliser les coûts et ressources avant engagement, y compris concurrence | Des appels simultanés ne dépassent pas le plafond autorisé. | 9,20 |
 | EXE-005 | M | Classer risques et imposer approbations spécifiques pour actions critiques irréversibles | Une approbation générique ne suffit pas pour une action critique. | 19,24 |
-| EXE-006 | M | Arrêter agent, mission, projet ou instance indépendamment des agents et révoquer droits dérivés | Après arrêt aucun nouvel engagement concerné n'est accepté. | 22,18 |
+| EXE-006 | M | Arrêter agent, mission, projet ou instance indépendamment des agents et révoquer droits dérivés | Après arrêt aucun nouvel engagement concerné n'est accepté; les droits dérivés sont révoqués en cascade et les opérations engagées contenues ou signalées. | 22,18 |
 | EXE-007 | M | Appliquer intersection des politiques et mandats versionnés; tracer approbations et refus | Une permission de mission contraire au projet est refusée. | 5,8,19 |
 | EXE-008 | M | Réaliser modifications sur espace isolé et branche dédiée, sans écriture directe sur branche protégée | Le dépôt principal reste inchangé pendant la mission. | 16,21,24 |
 | EXE-009 | C | Configurer stratégie qualité/coût/délai par projet ou mission sans abaisser les contrôles | Un changement de préférence ne désactive pas un test obligatoire. | 20,25 |
@@ -99,7 +99,7 @@ M = obligatoire pour le MVP; C = cible ultérieure, obligatoire avant activation
 | QUA-005 | M | Produire une pull request vérifiée avec résumé, diff, preuves, risques et limites | La PR référence exactement la révision vérifiée. | 23,24,25 |
 | QUA-006 | M | Séparer validation mission, intégration et déploiement | La réussite ne confère aucun droit de fusion ou déploiement. | 24 |
 | QUA-007 | M | Rapporter échecs, résultats partiels, incertitudes et coûts | Un résultat incomplet n'est jamais présenté comme entièrement réussi. | 10,25 |
-| QUA-008 | C | Évaluer agents selon résultats, contexte, difficulté et ressources | Un score seul ne modifie aucune permission. | 10,25 |
+| QUA-008 | M | Évaluer automatiquement les agents selon résultats vérifiables, contexte, difficulté, qualité, contraintes, ressources et incertitude | Une mission terminée produit une évaluation contextualisée; un score seul ne modifie aucune permission. | 10,25 |
 
 ### Supervision
 
