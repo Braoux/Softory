@@ -1,7 +1,7 @@
 import { runGateScenario } from './gate-fixture.mjs';
 import { checkFixtureConsent, fixtureConsentSubject, fixtureMandate } from './consent-fixture.mjs';
 import { planFixtureTeam } from './team-fixture.mjs';
-import { createFixture, reserve, markUnknown, reconcile } from './mission.mjs';
+import { createFixture, reserve, markUnknown, recordClosure, reconcile } from './mission.mjs';
 import { discoverFixture, prepareChange, verifyFixture, createPublicationFixture,
   fixturePublicationPermit, publishFixture, reconcilePublication } from './scenario.mjs';
 
@@ -76,14 +76,15 @@ function runScenario(kind) {
   const principal = authorizedImplementer;
   const layers = ['instance', 'project', 'mission'];
   const request = { principal, instance: mandate.instance, project: mandate.project, mission: mandate.mission,
-    key: 'one', digest: candidate.digest, action: 'simulate:plan', amount: authorizedCap };
+    key: 'one', digest: candidate.digest, action: 'simulate:plan', amount: authorizedCap,
+    sender: 'fixture:accounting-sender', epoch: 1 };
   // Fixture mandate is fixed independently of the team chosen above.
   const allowed = new Map([
     [authorizedImplementer, 'simulate:plan'], ['fixture:accounting-reviewer', 'simulate:reconcile'],
   ]);
   const makeGrants = (actor, action) => allowed.get(actor) !== action ? [] :
     layers.map((layer, index) => ({ layer, principal: actor, action,
-      revoked: false, from: 0, until: 10,
+      revoked: false, from: 0, until: 10, sender: request.sender, epoch: request.epoch,
       scope: Object.fromEntries(layers.slice(0, index + 1).map(key => [key, request[key]])) }));
   const grants = makeGrants(principal, request.action);
   const reserved = reserve(budget, request, grants, 1);
@@ -91,12 +92,15 @@ function runScenario(kind) {
   const pending = markUnknown(reserved.state, request, grants, 2);
   if (pending.outcome !== 'unknown') throw new Error('inconsistent fixture accounting');
   const observer = { principal: 'fixture:accounting-reviewer' };
-  const reconciled = reconcile(pending.state, request, observer,
-    makeGrants(observer.principal, 'simulate:reconcile'), 3, {
-      kind: 'fixture:observation', observer: observer.principal, digest: candidate.digest,
-      correlation: JSON.stringify([principal, request.instance, request.project, request.mission, request.key]),
-      result: 'applied', actual: 15,
-    });
+  const bound = { observer: observer.principal, digest: candidate.digest,
+    correlation: JSON.stringify([principal, request.instance, request.project, request.mission, request.key]),
+    sender: request.sender, epoch: request.epoch, closureId: 'fixture:accounting-closure' };
+  const observerGrants = makeGrants(observer.principal, 'simulate:reconcile');
+  const closed = recordClosure(pending.state, request, observer, observerGrants, 3,
+    { ...bound, kind: 'fixture:sender-closed', closedAt: 3 });
+  if (closed.outcome !== 'closed') throw new Error('inconsistent fixture closure');
+  const reconciled = reconcile(closed.state, request, observer, observerGrants, 4,
+    { ...bound, kind: 'fixture:terminal-observation', observedAt: 4, result: 'applied', actual: 15 });
   if (reconciled.outcome !== 'reconciled') throw new Error('inconsistent fixture evidence');
   const permit = { ...fixturePublicationPermit(candidate), revoked: kind === 'revoked' };
   const recorded = publishFixture(createPublicationFixture(), candidate, verification, permit, {
