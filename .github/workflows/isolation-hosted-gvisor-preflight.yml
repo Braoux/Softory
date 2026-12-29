@@ -1,0 +1,19 @@
+name: Disposable OCI gVisor systrap fixture preflight
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/isolation-hosted-gvisor-preflight.yml"
+      - "experiments/hosted-gvisor-preflight/**"
+permissions:
+  contents: read
+jobs:
+  gvisor-systrap:
+    if: github.repository == 'Braoux/Softory' && github.actor == 'Braoux' && github.event.pull_request.head.repo.full_name == 'Braoux/Softory' && github.event.pull_request.head.ref == 'experiment/15-hosted-gvisor-systrap' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with:
+          persist-credentials: false
+      - run: bash -n experiments/hosted-gvisor-preflight/run.sh
+      - run: bash experiments/hosted-gvisor-preflight/run.sh
