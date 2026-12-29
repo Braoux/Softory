@@ -1,30 +1,77 @@
 # Softory
-Software factory
 
-## Démarrage local — fixture de simulation
+**Une usine logicielle autonome qui transforme un objectif autorisé en résultat logiciel vérifiable.**
 
-Utiliser la version Node indiquée dans `.node-version` (sans installation de dépendances) :
+Softory est un projet d'organisation logicielle adaptative et multi-agents. Il vise à composer une équipe adaptée à chaque mission, planifier, déléguer, réaliser, vérifier indépendamment et livrer une pull request documentée, sans imposer d'architecture au projet client.
+
+L'autonomie reste subordonnée au mandat humain : les permissions, le budget, la portée, la révocation, l'isolation et les preuves de qualité ne sont pas négociables.
+
+## Objectif du MVP
+
+Sur un dépôt existant et autorisé, Softory devra :
+
+1. Découvrir le projet et ses conventions, clarifier l’objectif et les critères.
+2. Présenter un mandat, des risques, un budget et des limites explicites.
+3. Constituer une équipe, exécuter des travaux isolés et vérifier les résultats indépendamment.
+4. Produire une PR avec preuves, coûts, limites et résultat, **sans fusion ni déploiement**.
+5. Conserver un état durable, permettre la supervision, l’arrêt, la révocation et la reprise.
+
+La conversation, le tableau de bord et l'API sont des interfaces prévues sur le même état. Le MVP ne fournit pas encore ces capacités en production.
+
+## État du projet — 29 décembre 2026
+
+**Softory est en développement.** La branche principale contient les fondations adoptées ; les travaux d'architecture et les prototypes sont dans des PR candidates empilées. Les résultats synthétiques et expérimentaux ne constituent pas une validation opérationnelle.
+
+| Chantier | État vérifié | Suivi |
+| --- | --- | --- |
+| Constitution et cahier des charges v0.1.0 | Adoptés et fusionnés : 54 décisions, 73 exigences dont 50 obligatoires MVP | [#3](https://github.com/Braoux/Softory/pull/3), [#4](https://github.com/Braoux/Softory/pull/4) |
+| Modèle du domaine et architecture | Dossier de conception consolidé #45, relu et prêt pour décision d'adoption ; 73 exigences tracées, 50 responsables principaux | [#5](https://github.com/Braoux/Softory/pull/5), [#6](https://github.com/Braoux/Softory/pull/6), [#32](https://github.com/Braoux/Softory/pull/32), [#35](https://github.com/Braoux/Softory/pull/35), [#45](https://github.com/Braoux/Softory/pull/45) |
+| Socle JavaScript, autorité, budget et livraison | Démonstrateurs locaux sur données fictives ; contrat mission versionné, consentement et six scénarios intégrés de récupération en quarantaine | [#13](https://github.com/Braoux/Softory/pull/13), [#18](https://github.com/Braoux/Softory/pull/18), [#19](https://github.com/Braoux/Softory/pull/19), [#44](https://github.com/Braoux/Softory/pull/44), [#50](https://github.com/Braoux/Softory/pull/50) |
+| Persistance et vérification | Expériences transactionnelles SQLite/PostgreSQL, preuve distincte et Git local fictif ; pas de stockage de production ni d'isolation qualifiée | [#20](https://github.com/Braoux/Softory/pull/20), [#21](https://github.com/Braoux/Softory/pull/21), [#23](https://github.com/Braoux/Softory/pull/23) |
+| Supervision, équipe et consentement | Modèles synthétiques : hôte partagé, reconnexion, contrôle d'arrêt/reprise, mémoire qualifiée et équipe/consentement bornés | [#22](https://github.com/Braoux/Softory/pull/22), [#25](https://github.com/Braoux/Softory/pull/25), [#27](https://github.com/Braoux/Softory/pull/27), [#49](https://github.com/Braoux/Softory/pull/49), [#52](https://github.com/Braoux/Softory/pull/52), [#55](https://github.com/Braoux/Softory/pull/55) |
+| Arrêt, révocation et reprise | Fixture arrêt/départ/observation terminale ; expériences PostgreSQL 16 avec deux transactions concurrentes ; coupure réelle de backends et restauration d'un dump en quarantaine ; clôture et effets externes réels non prouvés | [#30](https://github.com/Braoux/Softory/pull/30), [#31](https://github.com/Braoux/Softory/pull/31), [#33](https://github.com/Braoux/Softory/pull/33), [#36](https://github.com/Braoux/Softory/pull/36), [#39](https://github.com/Braoux/Softory/pull/39) |
+| Diagnostic et enveloppes sœurs | Diagnostic incomplet bloquant, comptabilité synthétique 100/40/15 sur deux enfants, restauration de publication sur deux portées ; récupération du registre mission/budget simulée, aucune réactivation automatique | [#37](https://github.com/Braoux/Softory/pull/37), [#38](https://github.com/Braoux/Softory/pull/38), [#42](https://github.com/Braoux/Softory/pull/42), [#43](https://github.com/Braoux/Softory/pull/43), [#46](https://github.com/Braoux/Softory/pull/46) |
+| Exécution isolée | Préflights négatifs : poste cloud et runner Ubuntu GitHub même avec Bubblewrap installé ; aucun contournement, aucune isolation positive | [#28](https://github.com/Braoux/Softory/pull/28), [#15](https://github.com/Braoux/Softory/issues/15), [#51](https://github.com/Braoux/Softory/pull/51), [#54](https://github.com/Braoux/Softory/pull/54) |
+
+Les PR candidates ci-dessus restent ouvertes au relevé. Les tickets [#7](https://github.com/Braoux/Softory/issues/7), [#8](https://github.com/Braoux/Softory/issues/8), [#9](https://github.com/Braoux/Softory/issues/9), [#10](https://github.com/Braoux/Softory/issues/10), [#24](https://github.com/Braoux/Softory/issues/24), [#26](https://github.com/Braoux/Softory/issues/26), [#11](https://github.com/Braoux/Softory/issues/11), [#12](https://github.com/Braoux/Softory/issues/12) et [#16](https://github.com/Braoux/Softory/issues/16) sont clôturés sur preuves dans leur périmètre documentaire ou synthétique, sans intégration automatique des branches. Trois tickets restent ouverts : #14 (1/3), #15 (0/3) et #17 (1/3). Le [registre #56](https://github.com/Braoux/Softory/pull/56), actualisé dans le candidat #58, distingue 50/50 oracles, observations limitées et états opérationnels tous non exécutés ou bloqués. Le [run d'isolation #54](https://github.com/Braoux/Softory/actions/runs/52562444909) est en échec explicite (`baseline-permission-denied`, réseau et fichiers non testés). La CI ordinaire verte n'est pas une preuve d'isolation. Aucun dépôt client, fournisseur de modèle, clé, dépense ou effet externe de mission n'est activé par ces démonstrateurs.
+
+## Essayer la simulation locale (branche candidate)
+
+Prérequis : Git, Node.js **24.24.0** et Python 3 pour le contrôle documentaire. Aucun compte de fournisseur ou secret nécessaire. La branche principale n'inclut pas encore le simulateur ; utiliser la révision candidate convergée de la PR #58 (70 tests Node et registre vérifiés) :
 
 ```sh
+git clone https://github.com/Braoux/Softory.git
+cd Softory
+git checkout --detach 19a5f36c5ffc8f996894275ac2b8148804f38260
 npm test
 npm run simulate -- --fixture
+npm run simulate -- --scenario nominal
+npm run simulate -- --scenario no-consent
 python3 scripts/check_mvp_traceability.py
+python3 scripts/check_qualification_ledger.py
 ```
 
-La commande affiche un résultat synthétique et déterministe. Seuls `--fixture` et les quatre scénarios synthétiques `--scenario nominal|revoked|ack-lost|no-verifier` sont admis ; les autres modes sont refusés avec le code 2. Aucun accès à un dépôt client, modèle, secret ou fournisseur, et aucune exécution de commande ou ouverture de socket par le simulateur. La permission Node restreint les lectures du programme ; elle ne constitue pas l'isolation d'un futur exécuteur.
+Les autres scénarios synthétiques disponibles à cette révision sont `revoked`, `ack-lost`, `no-verifier`, `refused`, `stale-consent` et `incomplete-discovery`. Les scénarios de porte d'arrêt (`--gate-scenario stop-before`, `stop-after-unknown`, `stop-after-observed`) restent synthétiques. Les scénarios de récupération (`--recovery-scenario restore-observed` et `restore-unknown`) et de supervision (`--supervision-scenario lifecycle`) sont aussi disponibles. Les modes réels sont refusés. Les reçus de publication sont fictifs, les coûts sont des unités synthétiques ; aucune PR GitHub n'est créée par le simulateur. La permission Node limite les accès du processus, mais ne remplace jamais l'isolation de l'exécuteur.
 
-Ce socle utilise JavaScript avec annotations JSDoc, sans vérification de types automatisée. Les tests documentaires et de simulation ne prouvent aucun contrôle opérationnel. Aucun déploiement n'est configuré.
+Résultats CI reproductibles sur révisions précises : [consentement #27](https://github.com/Braoux/Softory/actions/runs/49918535804), [PostgreSQL #20](https://github.com/Braoux/Softory/actions/runs/49915993589), [Git local #23](https://github.com/Braoux/Softory/actions/runs/49918793496), [préflight #28](https://github.com/Braoux/Softory/actions/runs/49918677092), [arrêt synthétique #30](https://github.com/Braoux/Softory/actions/runs/52555074806), [concurrence SQL #31](https://github.com/Braoux/Softory/actions/runs/52555379579), [règlement SQL #33](https://github.com/Braoux/Softory/actions/runs/52556278201), [diagnostic #37](https://github.com/Braoux/Softory/actions/runs/52557041226), [enveloppes #38](https://github.com/Braoux/Softory/actions/runs/52557577693), [restauration SQL #39](https://github.com/Braoux/Softory/actions/runs/52557703952), [restauration publication #43](https://github.com/Braoux/Softory/actions/runs/52559202992), [mandat versionné #44](https://github.com/Braoux/Softory/actions/runs/52559385870), [convergence #46](https://github.com/Braoux/Softory/actions/runs/52559791500), [registre et convergence #56](https://github.com/Braoux/Softory/actions/runs/52562542036), [mémoire #55](https://github.com/Braoux/Softory/actions/runs/52562519626), [preuve #51](https://github.com/Braoux/Softory/actions/runs/52561737063), [convergence #58](https://github.com/Braoux/Softory/actions/runs/52563177860) (révisions exactes, pas nécessairement têtes courantes). Ces preuves restent bornées aux fixtures.
 
-La fixture de mission testée en mémoire distingue autorisation, réservation, effet incertain et réconciliation synthétique. Le temps et les preuves sont des données de test ; aucune transaction concurrente, vérification de signature, persistance, isolation réelle ou politique de reprise n'est démontrée.
+## Documentation et pilotage
 
-Exemple : `npm run simulate -- --scenario ack-lost`. Le reçu de livraison est synthétique et ne représente jamais une pull request GitHub.
+- [Constitution](docs/foundation/constitution.md) et [registre des 54 décisions](docs/foundation/decisions.md) — invariants adoptés.
+- [Cahier des charges](docs/specifications/requirements.md), [MVP](docs/specifications/mvp.md) et [traçabilité](docs/specifications/traceability.md).
+- [Domaine candidat](https://github.com/Braoux/Softory/pull/5) et [architecture candidate](https://github.com/Braoux/Softory/pull/6), avec ADR et modèle de menace sur leurs branches.
+- [Journal du simulateur historique](https://github.com/Braoux/Softory/blob/feat/26-consent-fixture/docs/project/progress.md), [candidat convergé](https://github.com/Braoux/Softory/blob/19a5f36c5ffc8f996894275ac2b8148804f38260/docs/project/progress.md) et [journal expérimental PostgreSQL](https://github.com/Braoux/Softory/blob/e6fa436c479d0017ef72a42c941ccd10e84dceb1/docs/project/progress.md) ; [tickets ouverts](https://github.com/Braoux/Softory/issues) et [pull requests](https://github.com/Braoux/Softory/pulls).
 
-Les tests de supervision exercent deux adaptateurs de fixture sur un état commun, une proposition lisible et des commandes approuver/refuser typées. Ils ne constituent ni une interface réseau ni une authentification, un stockage durable ou une autorisation d'agir.
+### Prochaines priorités
 
-La mémoire simulée vérifie la portée, la révocation, la provenance, la validité des preuves et les suppressions avant de restaurer une vue. Elle ne contient pas de base ni de sauvegarde réelle.
+1. Le dossier consolidé #45 est prêt pour décision distincte d'adoption ; maintenir les travaux d'implémentation candidats sans l'activer.
+2. Poursuivre la boîte d’envoi et la persistance transactionnelles, la preuve de clôture et la reprise réelle (#14).
+3. Démontrer l'isolation, la vérification indépendante, la révocation et la reprise (#15), sans contourner les restrictions de l'environnement.
+4. Préparer la barrière de livraison et le dossier de qualification des 50 exigences (#17) à partir des démonstrateurs déjà éprouvés.
+5. Qualifier trois missions bornées sur un dépôt de démonstration, avant toute capacité réelle.
 
-La composition d’équipe simulée choisit un acteur par rôle nécessaire pour deux profils fictifs. Sans vérificateur indépendant ou plafond suffisant, elle refuse de produire une proposition ; aucun modèle n’est invoqué.
+Les changements doivent être liés à des tickets, vérifiés et documentés. Une PR réussie n'accorde aucun droit de production. Les capacités critiques restent désactivées tant que leurs contrôles et les autorisations applicables ne sont pas démontrés.
 
-`npm run simulate -- --scenario no-verifier` refuse la proposition : budget inchangé, aucune publication tentée. Un plan ne crée aucun mandat.
+## Statut et contribution
 
-Les scénarios `refused`, `no-consent` et `stale-consent` refusent le départ de mission avant réservation. L’accord typé porte sur la version, le périmètre, le plafond et l’empreinte de la proposition synthétique courante. Il ne vaut pas autorisation réelle et ne remplace pas l’autorisation séparée de publication.
+Le projet vise un socle open source, mais **aucune licence précise n'a encore été adoptée**. Ne pas en déduire une autorisation de réutilisation ou de distribution. Les décisions importantes et les preuves doivent être documentées dans GitHub.
