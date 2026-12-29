@@ -6,13 +6,13 @@
 
 | Exigence | Concepts porteurs | Règle ou frontière du modèle | Épreuve candidate |
 |---|---|---|---|
-| PRO-001 | Objectif, Proposition, ContratMission | [Modèle](model.md) : Proposer, Autoriser mission | [T-PRO-001](../architecture/mvp-traceability.md) : Demande ambiguë : demande de clarification et zéro engagement. |
-| PRO-002 | Proposition, Approbation, Budget, Limite | [Modèle](model.md) : Proposer, Autoriser mission | [T-PRO-002](../architecture/mvp-traceability.md) : Consentement accessible : affiche objectif risques coûts droits et résultat du refus. |
+| PRO-001 | Objectif, Proposition, ContratMission | [Transitions](transitions.md#commandes-et-résultats) : Proposer, Autoriser mission | [T-PRO-001](../architecture/mvp-traceability.md) : Demande ambiguë : demande de clarification et zéro engagement. |
+| PRO-002 | Proposition, Approbation, Budget, Limite | [Transitions](transitions.md#commandes-et-résultats) : Proposer, Autoriser mission | [T-PRO-002](../architecture/mvp-traceability.md) : Consentement accessible : affiche objectif risques coûts droits et résultat du refus. |
 | PRO-003 | Décision, Journal, Politique, Autorisation | [Transitions](transitions.md) : Commandes et résultats | [T-PRO-003](../architecture/mvp-traceability.md) : Décision visible dans les deux sens après reconnexion ; droit absent refusé par l'API commune. |
-| INT-001 | Projet, Connecteur, Ressource, Autorisation | [Modèle](model.md) : Connecter | [T-INT-001](../architecture/mvp-traceability.md) : Découverte avec droit lecture : compteur de mutations à zéro. |
-| INT-002 | Jumeau, Observation, Provenance | [Modèle](model.md) : Diagnostiquer | [T-INT-002](../architecture/mvp-traceability.md) : Diagnostic : références fichiers et SHA, une lacune reste inconnue. |
-| INT-003 | ContratProjet, Autorisation, Approbation | [Modèle](model.md) : Approuver contrat projet | [T-INT-003](../architecture/mvp-traceability.md) : Contrat incomplet ou non validé : écriture refusée. |
-| INT-004 | Jumeau, Observation, Projet | [Modèle](model.md) : Diagnostiquer, Commandes et résultats | [T-INT-004](../architecture/mvp-traceability.md) : Changement de référence : invalide le jumeau avant action dépendante. |
+| INT-001 | Projet, Connecteur, Ressource, Autorisation | [Transitions](transitions.md#commandes-et-résultats) : Connecter | [T-INT-001](../architecture/mvp-traceability.md) : Découverte avec droit lecture : compteur de mutations à zéro. |
+| INT-002 | Jumeau, Observation, Provenance | [Transitions](transitions.md#commandes-et-résultats) : Diagnostiquer | [T-INT-002](../architecture/mvp-traceability.md) : Diagnostic : références fichiers et SHA, une lacune reste inconnue. |
+| INT-003 | ContratProjet, Autorisation, Approbation | [Transitions](transitions.md#commandes-et-résultats) : Approuver contrat projet | [T-INT-003](../architecture/mvp-traceability.md) : Contrat incomplet ou non validé : écriture refusée. |
+| INT-004 | Jumeau, Observation, Projet | [Transitions](transitions.md#commandes-et-résultats) : Diagnostiquer, Commandes et résultats | [T-INT-004](../architecture/mvp-traceability.md) : Changement de référence : invalide le jumeau avant action dépendante. |
 | INT-005 | Projet, Révocation, Interruption, Livrable | [Transitions](transitions.md) : Arrêter/déconnecter, Quotas | [T-INT-005](../architecture/mvp-traceability.md) : Déconnexion : descendant refusé, effet engagé contenu ou signalé, export filtré. |
 | AGT-001 | Équipe, Affectation, Compétence, Rôle, Budget | [Modèle](model.md) : Relations et identités | [T-AGT-001](../architecture/mvp-traceability.md) : Deux objectifs différents : équipes minimales différentes et motivées. |
 | AGT-002 | Agent, Affectation, Mission, Événement | [Transitions](transitions.md) : Machine agent, Commandes et résultats | [T-AGT-002](../architecture/mvp-traceability.md) : La trace identifie agent et mission sans fuite. |
