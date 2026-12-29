@@ -419,3 +419,14 @@ INSERT INTO storage_contract_fixture.grant_state VALUES
   ('reserve-i', 'project-i', 'actor-fixture', 'fixture.reserve', 1, true),
   ('depart-i', 'project-i', 'actor-fixture', 'fixture.departure', 1, true),
   ('stop-i', 'project-i', 'owner-fixture', 'fixture.stop', 1, true);
+
+-- Distinct local scopes for backend interruption and stale backup tests.
+INSERT INTO storage_contract_fixture.scope_state (scope, generation, cap) VALUES
+  ('project-j', 1, 100), ('project-k', 1, 100);
+INSERT INTO storage_contract_fixture.grant_state VALUES
+  ('reserve-j', 'project-j', 'actor-fixture', 'fixture.reserve', 1, true),
+  ('depart-j', 'project-j', 'actor-fixture', 'fixture.departure', 1, true),
+  ('stop-j', 'project-j', 'owner-fixture', 'fixture.stop', 1, true),
+  ('reserve-k', 'project-k', 'actor-fixture', 'fixture.reserve', 1, true),
+  ('depart-k', 'project-k', 'actor-fixture', 'fixture.departure', 1, true),
+  ('stop-k', 'project-k', 'owner-fixture', 'fixture.stop', 1, true);

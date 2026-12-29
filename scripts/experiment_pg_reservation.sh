@@ -569,3 +569,214 @@ SQL
 [[ "$(sql softory_resume_verify -c "SELECT reserved || ':' || spent FROM storage_contract_fixture.scope_state WHERE scope='project-d'")" == '20:15' ]]
 [[ "$(sql softory_resume_verify -c "SELECT storage_contract_fixture.declare_departure('project-d','actor-new','fresh-reserve-d',3,'req-new',repeat('d',64))")" == 'denied-authority' ]]
 echo 'PostgreSQL 16 guarded resume fixture: quarantine retained until correlated approval and settlement; rollback, overlapping restart, old grants denied; fresh grant required.'
+
+# Backend interruption and a stale, genuine logical backup. Both scopes start
+# with prepared local intentions and no external effect. The backup captures
+# those still-active generations before either declaration.
+[[ "$(sql softory_crash_setup -c "SELECT storage_contract_fixture.prepare('project-j','actor-fixture','reserve-j',1,'req-one',repeat('a',64),40)")" == 'prepared' ]]
+[[ "$(sql softory_crash_setup -c "SELECT storage_contract_fixture.prepare('project-k','actor-fixture','reserve-k',1,'req-one',repeat('b',64),40)")" == 'prepared' ]]
+timeout --kill-after=2s 15s env -i "PATH=$bin:/usr/bin:/bin" LC_ALL=C \
+  PGCONNECT_TIMEOUT=3 "$bin/pg_dump" -w -h "$run/socket" -U "$account" -d postgres \
+  --schema=storage_contract_fixture --no-owner --no-acl >"$run/contract-stale.sql"
+[[ -s "$run/contract-stale.sql" ]]
+
+scope_csv() {
+  sql softory_crash_source -c "COPY (SELECT scope,generation,active,quarantined,reserved,spent,emitter
+    FROM storage_contract_fixture.scope_state WHERE scope IN ('project-j','project-k') ORDER BY scope) TO STDOUT WITH (FORMAT csv)"
+}
+intent_csv() {
+  sql softory_crash_source -c "COPY (SELECT scope,actor,request_key,digest,units,prepared_generation,state
+    FROM storage_contract_fixture.intent WHERE scope IN ('project-j','project-k') ORDER BY scope) TO STDOUT WITH (FORMAT csv)"
+}
+scope_csv >"$run/contract-scope-stale.csv"
+intent_csv >"$run/contract-intent-stale.csv"
+
+crash_boundary() {
+  local worker_sql=$1 gate_key=$2 scope=$3 expected=$4 label="softory_crash_worker_$2"
+  # Force the exact worker to pause on a private advisory lock. No sleep-based
+  # guess about whether the declaration/commit happened.
+  mkfifo "$run/crash-gate-$gate_key"
+  exec {gate}<>"$run/crash-gate-$gate_key"
+  sql softory_crash_controller <"$run/crash-gate-$gate_key" >"$run/crash-controller-$gate_key.log" 2>&1 &
+  control_pid=$!
+  printf 'SELECT pg_advisory_lock(%d);\n' "$gate_key" >&"$gate"
+  check_until "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING(pid)
+    WHERE a.application_name='softory_crash_controller' AND l.locktype='advisory' AND l.granted" 1
+  sql "$label" >"$run/crash-worker-$gate_key.log" 2>&1 <<SQL &
+$worker_sql
+SQL
+  worker_a=$!
+  check_until "SELECT count(*) FROM pg_stat_activity WHERE application_name='$label'
+    AND wait_event_type='Lock' AND wait_event='advisory'" 1
+  [[ "$(sql softory_crash_observer -c "SELECT s.reserved,i.state FROM storage_contract_fixture.scope_state s
+    JOIN storage_contract_fixture.intent i USING(scope) WHERE s.scope='$scope'")" == "$expected" ]]
+  # Terminate only the single, observed backend of this synthetic worker.
+  [[ "$(sql softory_crash_observer -c "SELECT pg_terminate_backend(pid,5000) FROM pg_stat_activity
+    WHERE application_name='$label' AND wait_event_type='Lock' AND wait_event='advisory'")" == 't' ]]
+  if wait "$worker_a"; then
+    echo 'Fixture worker unexpectedly succeeded after backend termination.' >&2
+    exit 1
+  fi
+  worker_a=
+  grep -q 'terminating connection due to administrator command' "$run/crash-worker-$gate_key.log"
+  grep -qx 'unknown' "$run/crash-worker-$gate_key.log"
+  printf 'SELECT pg_advisory_unlock(%d);\n\\q\n' "$gate_key" >&"$gate"
+  wait "$control_pid"; control_pid=
+  exec {gate}>&-
+  check_until "SELECT count(*) FROM pg_stat_activity WHERE application_name='$label'" 0
+  [[ "$(sql softory_crash_observer -c "SELECT s.reserved,i.state FROM storage_contract_fixture.scope_state s
+    JOIN storage_contract_fixture.intent i USING(scope) WHERE s.scope='$scope'")" == "$expected" ]]
+}
+
+# In J, the declaration remains inside an uncommitted transaction: backend
+# termination rolls it back. K has already committed the declaration before
+# the backend is terminated. K may have received its SQL COMMIT acknowledgement;
+# this is NOT a lost provider acknowledgement or a host crash.
+crash_boundary "BEGIN;
+SELECT storage_contract_fixture.declare_departure('project-j','actor-fixture','depart-j',1,'req-one',repeat('a',64));
+SELECT pg_advisory_xact_lock(840023);
+COMMIT;" 840023 project-j '40|prepared'
+crash_boundary "BEGIN;
+SELECT storage_contract_fixture.declare_departure('project-k','actor-fixture','depart-k',1,'req-one',repeat('b',64));
+COMMIT;
+SELECT pg_advisory_lock(840024);" 840024 project-k '40|unknown'
+
+[[ "$(sql softory_crash_observer -c "SELECT storage_contract_fixture.stop_scope('project-j','owner-fixture','stop-j',1)")" == 'stopped' ]]
+[[ "$(sql softory_crash_observer -c "SELECT storage_contract_fixture.stop_scope('project-k','owner-fixture','stop-k',1)")" == 'stopped' ]]
+[[ "$(sql softory_crash_observer -c "SELECT s.scope,s.generation,s.active,s.quarantined,s.reserved,i.state
+  FROM storage_contract_fixture.scope_state s JOIN storage_contract_fixture.intent i USING(scope)
+  WHERE s.scope IN ('project-j','project-k') ORDER BY s.scope")" \
+  == $'project-j|2|f|t|0|refused-before-departure\nproject-k|2|f|t|40|unknown' ]]
+scope_csv >"$run/contract-scope-current.csv"
+intent_csv >"$run/contract-intent-current.csv"
+echo 'PostgreSQL 16 backend interruption fixture: terminated process before commit rolled back, after commit unknown hold persisted; no transport.'
+
+# Restore the genuinely stale backup into a second database. No worker login
+# or schema access is allowed even before the owner installs the SQL quarantine
+# latch. Existing public EXECUTE defaults are also explicitly revoked.
+sql softory_contract_restore_setup <<'SQL'
+CREATE ROLE fixture_contract_worker NOLOGIN;
+CREATE DATABASE softory_contract_restore TEMPLATE template0;
+REVOKE ALL ON DATABASE softory_contract_restore FROM PUBLIC;
+SQL
+contract_restore() {
+  sql softory_contract_restore -d softory_contract_restore "$@"
+}
+contract_restore --single-transaction -f "$run/contract-stale.sql"
+contract_restore <<'SQL'
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+REVOKE ALL ON SCHEMA storage_contract_fixture FROM PUBLIC, fixture_contract_worker;
+REVOKE ALL ON ALL TABLES IN SCHEMA storage_contract_fixture FROM PUBLIC, fixture_contract_worker;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA storage_contract_fixture FROM PUBLIC, fixture_contract_worker;
+SQL
+# Owner observation only: the backup really predates both interrupted
+# declarations and contains old active grants. The worker cannot invoke them.
+[[ "$(contract_restore -c "SELECT s.scope,s.generation,s.active,s.quarantined,s.reserved,i.state
+  FROM storage_contract_fixture.scope_state s JOIN storage_contract_fixture.intent i USING(scope)
+  WHERE s.scope IN ('project-j','project-k') ORDER BY s.scope")" \
+  == $'project-j|1|t|f|40|prepared\nproject-k|1|t|f|40|prepared' ]]
+[[ "$(contract_restore -c "SELECT count(*) FROM storage_contract_fixture.grant_state WHERE scope IN ('project-j','project-k') AND active")" == '6' ]]
+if contract_restore -q -c "SET ROLE fixture_contract_worker;
+  SELECT storage_contract_fixture.prepare('project-k','actor-fixture','reserve-k',1,'req-two',repeat('b',64),20)" \
+  >"$run/contract-restore-worker.log" 2>&1; then
+  echo 'Quarantine worker unexpectedly invoked restored contract.' >&2
+  exit 1
+fi
+grep -q 'permission denied for schema storage_contract_fixture' "$run/contract-restore-worker.log"
+
+# Owner-controlled restore quarantine is committed BEFORE any authority input
+# is considered. It never trusts a restored active flag or grant.
+contract_restore <<'SQL'
+BEGIN;
+UPDATE storage_contract_fixture.scope_state SET active=false, quarantined=true,
+  closure_generation=NULL, closure_proof=NULL, closure_observer=NULL;
+UPDATE storage_contract_fixture.grant_state SET active=false;
+CREATE SCHEMA contract_restore_input;
+REVOKE ALL ON SCHEMA contract_restore_input FROM PUBLIC, fixture_contract_worker;
+CREATE TABLE contract_restore_input.scopes (
+  scope text PRIMARY KEY, generation integer NOT NULL, active boolean NOT NULL,
+  quarantined boolean NOT NULL, reserved integer NOT NULL, spent integer NOT NULL, emitter text NOT NULL
+);
+CREATE TABLE contract_restore_input.intents (
+  scope text PRIMARY KEY, actor text NOT NULL, request_key text NOT NULL, digest text NOT NULL,
+  units integer NOT NULL, prepared_generation integer NOT NULL, state text NOT NULL
+);
+COMMIT;
+SQL
+load_contract_authority() {
+  local scopes=$1 intents=$2
+  {
+    printf '%s\n' 'BEGIN;' 'TRUNCATE contract_restore_input.scopes, contract_restore_input.intents;' \
+      'COPY contract_restore_input.scopes FROM STDIN WITH (FORMAT csv);'
+    cat "$scopes"
+    printf '%s\n' '\.' 'COPY contract_restore_input.intents FROM STDIN WITH (FORMAT csv);'
+    cat "$intents"
+    printf '%s\n' '\.' 'COMMIT;'
+  } | contract_restore -q
+}
+# The authoritative source for THIS TEST is the original local cluster after
+# interruption/stop, not the restored backup. Validate exact two-scope fixture
+# completeness and compare the intent identity and generation before applying
+# a current synthetic snapshot. Unknown remains held, not replayed.
+cat >"$run/contract-reconcile.sql" <<'SQL'
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM contract_restore_input.scopes) <> 2
+     OR (SELECT count(*) FROM contract_restore_input.intents) <> 2
+     OR EXISTS (SELECT 1 FROM storage_contract_fixture.scope_state WHERE active OR NOT quarantined)
+     OR EXISTS (SELECT 1 FROM storage_contract_fixture.grant_state WHERE active)
+     OR EXISTS (
+       SELECT 1 FROM contract_restore_input.scopes c
+       LEFT JOIN storage_contract_fixture.scope_state s USING(scope)
+       LEFT JOIN contract_restore_input.intents i USING(scope)
+       WHERE c.scope NOT IN ('project-j','project-k') OR s.scope IS NULL OR i.scope IS NULL
+          OR s.generation+1 <> c.generation OR c.active OR NOT c.quarantined
+          OR c.spent <> 0 OR c.emitter <> s.emitter OR i.prepared_generation <> s.generation
+          OR i.state NOT IN ('unknown','refused-before-departure')
+          OR c.reserved <> CASE WHEN i.state='unknown' THEN i.units ELSE 0 END
+     )
+     OR EXISTS (
+       SELECT 1 FROM contract_restore_input.intents c
+       LEFT JOIN storage_contract_fixture.intent i ON i.scope=c.scope AND i.actor=c.actor AND i.request_key=c.request_key
+       WHERE c.scope NOT IN ('project-j','project-k') OR i.scope IS NULL OR i.digest <> c.digest OR i.units <> c.units
+          OR i.prepared_generation <> c.prepared_generation OR i.state <> 'prepared'
+     ) THEN RAISE EXCEPTION 'fixture_restore_authority_stale_or_incomplete'; END IF;
+  UPDATE storage_contract_fixture.scope_state s SET generation=c.generation,reserved=c.reserved,
+    spent=c.spent, emitter=c.emitter FROM contract_restore_input.scopes c WHERE s.scope=c.scope;
+  UPDATE storage_contract_fixture.intent i SET state=c.state FROM contract_restore_input.intents c
+    WHERE i.scope=c.scope AND i.actor=c.actor AND i.request_key=c.request_key;
+END $$;
+SQL
+
+# The old snapshot cannot release a hold or restore an active flag. The
+# rejection rolls back only this input attempt, not the prior quarantine.
+load_contract_authority "$run/contract-scope-stale.csv" "$run/contract-intent-stale.csv"
+if contract_restore --single-transaction -f "$run/contract-reconcile.sql" >"$run/contract-stale-reconcile.log" 2>&1; then
+  echo 'Restored stale authority unexpectedly accepted.' >&2
+  exit 1
+fi
+grep -q 'ERROR:  fixture_restore_authority_stale_or_incomplete' "$run/contract-stale-reconcile.log"
+[[ "$(contract_restore -c "SELECT s.scope,s.generation,s.active,s.quarantined,s.reserved,i.state
+  FROM storage_contract_fixture.scope_state s JOIN storage_contract_fixture.intent i USING(scope)
+  WHERE s.scope IN ('project-j','project-k') ORDER BY s.scope")" \
+  == $'project-j|1|f|t|40|prepared\nproject-k|1|f|t|40|prepared' ]]
+load_contract_authority "$run/contract-scope-current.csv" "$run/contract-intent-current.csv"
+contract_restore --single-transaction -f "$run/contract-reconcile.sql"
+[[ "$(contract_restore -c "SELECT s.scope,s.generation,s.active,s.quarantined,s.reserved,i.state
+  FROM storage_contract_fixture.scope_state s JOIN storage_contract_fixture.intent i USING(scope)
+  WHERE s.scope IN ('project-j','project-k') ORDER BY s.scope")" \
+  == $'project-j|2|f|t|0|refused-before-departure\nproject-k|2|f|t|40|unknown' ]]
+[[ "$(contract_restore -c "SELECT count(*) FROM storage_contract_fixture.scope_state WHERE active OR NOT quarantined")" == '0' ]]
+[[ "$(contract_restore -c "SELECT count(*) FROM storage_contract_fixture.grant_state WHERE active")" == '0' ]]
+[[ "$(contract_restore -c "SELECT storage_contract_fixture.prepare('project-k','actor-fixture','reserve-k',1,'req-one',repeat('b',64),40)")" == 'denied-authority' ]]
+[[ "$(contract_restore -c "SELECT storage_contract_fixture.declare_departure('project-k','actor-fixture','depart-k',2,'req-one',repeat('b',64))")" == 'denied-authority' ]]
+[[ "$(contract_restore -c "SELECT storage_contract_fixture.resume_scope('project-k','owner-fixture','stop-k',2,'missing-proof','missing-approval','emitter-next')")" == 'denied-authority' ]]
+# Recheck data-plane permissions with the quarantined worker identity. No
+# worker role is granted any access or resumed; only the owner observed state.
+if contract_restore -q -c "SET ROLE fixture_contract_worker;
+  SELECT scope,state FROM storage_contract_fixture.intent" >"$run/contract-restore-worker-final.log" 2>&1; then
+  echo 'Quarantine worker unexpectedly accessed restored intentions.' >&2
+  exit 1
+fi
+grep -q 'permission denied for schema storage_contract_fixture' "$run/contract-restore-worker-final.log"
+echo 'PostgreSQL 16 contract restore fixture: genuine stale backup quarantined before current input, stale input denied, current unknown hold retained, all grants inactive; no activation.'
