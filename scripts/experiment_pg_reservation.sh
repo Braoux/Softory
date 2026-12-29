@@ -442,3 +442,30 @@ grep -qx 'reconciled' "$run/second-840021.log"
   WHERE s.scope IN ('project-d','project-g') AND i.request_key='req-one' ORDER BY s.scope")" \
   == $'project-d|f|2|0|15|reconciled|applied|15\nproject-g|f|2|0|0|reconciled|known-no-effect|0' ]]
 echo 'PostgreSQL 16 terminal settlement fixture: prepare/stop overlap, closure before observation, idempotent settlement under overlap; scopes stay stopped.'
+
+# Verify persisted attribution and rejection of the same terminal observation
+# identifier for another unresolved intent of the same scope.
+[[ "$(sql softory_attribution_setup -c "SELECT storage_contract_fixture.prepare('project-h','actor-fixture','reserve-h',1,'req-one',repeat('a',64),40)")" == 'prepared' ]]
+[[ "$(sql softory_attribution_setup -c "SELECT storage_contract_fixture.prepare('project-h','actor-fixture','reserve-h',1,'req-two',repeat('b',64),20)")" == 'prepared' ]]
+[[ "$(sql softory_attribution_setup -c "SELECT storage_contract_fixture.declare_departure('project-h','actor-fixture','depart-h',1,'req-one',repeat('a',64))")" == 'unknown' ]]
+[[ "$(sql softory_attribution_setup -c "SELECT storage_contract_fixture.declare_departure('project-h','actor-fixture','depart-h',1,'req-two',repeat('b',64))")" == 'unknown' ]]
+[[ "$(sql softory_attribution_setup -c "SELECT storage_contract_fixture.stop_scope('project-h','owner-fixture','stop-h',1)")" == 'stopped' ]]
+sql softory_attribution_setup <<'SQL'
+INSERT INTO storage_contract_fixture.grant_state VALUES
+  ('close-h', 'project-h', 'closure-observer', 'fixture.close-proof', 2, true),
+  ('close-h-other', 'project-h', 'other-closure-observer', 'fixture.close-proof', 2, true),
+  ('settle-h', 'project-h', 'terminal-observer', 'fixture.settle', 2, true),
+  ('settle-h-other', 'project-h', 'other-terminal-observer', 'fixture.settle', 2, true);
+SQL
+[[ "$(sql softory_attribution_verify -c "SELECT storage_contract_fixture.record_closure('project-h','closure-observer','close-h',2,'fixture-emitter','close-proof-h')")" == 'closed' ]]
+[[ "$(sql softory_attribution_verify -c "SELECT storage_contract_fixture.record_closure('project-h','other-closure-observer','close-h-other',2,'fixture-emitter','close-proof-h')")" == 'denied-proof' ]]
+[[ "$(sql softory_attribution_verify -c "SELECT storage_contract_fixture.settle('project-h','terminal-observer','settle-h',2,'actor-fixture','req-one',repeat('a',64),1,'close-proof-h','observation-one','applied',15)")" == 'reconciled' ]]
+[[ "$(sql softory_attribution_verify -c "SELECT storage_contract_fixture.settle('project-h','other-terminal-observer','settle-h-other',2,'actor-fixture','req-one',repeat('a',64),1,'close-proof-h','observation-one','applied',15)")" == 'denied-observation' ]]
+[[ "$(sql softory_attribution_verify -c "SELECT storage_contract_fixture.settle('project-h','terminal-observer','settle-h',2,'actor-fixture','req-two',repeat('b',64),1,'close-proof-h','observation-one','known-no-effect',0)")" == 'denied-observation' ]]
+[[ "$(sql softory_attribution_verify -c "SELECT reserved || ':' || spent FROM storage_contract_fixture.scope_state WHERE scope='project-h'")" == '20:15' ]]
+[[ "$(sql softory_attribution_verify -c "SELECT storage_contract_fixture.settle('project-h','terminal-observer','settle-h',2,'actor-fixture','req-two',repeat('b',64),1,'close-proof-h','observation-two','known-no-effect',0)")" == 'reconciled' ]]
+[[ "$(sql softory_attribution_verify -c "SELECT s.active,s.reserved,s.spent,s.closure_observer,i.request_key,i.observation_actor,i.observation_id
+  FROM storage_contract_fixture.scope_state s JOIN storage_contract_fixture.intent i USING(scope)
+  WHERE s.scope='project-h' ORDER BY i.request_key")" \
+  == $'f|0|15|closure-observer|req-one|terminal-observer|observation-one\nf|0|15|closure-observer|req-two|terminal-observer|observation-two' ]]
+echo 'PostgreSQL 16 attribution fixture: persisted synthetic proof actors, rejected changed actor and cross-intent observation reuse.'

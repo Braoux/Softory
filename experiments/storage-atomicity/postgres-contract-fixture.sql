@@ -12,8 +12,10 @@ CREATE TABLE storage_contract_fixture.scope_state (
   emitter text NOT NULL DEFAULT 'fixture-emitter',
   closure_generation integer,
   closure_proof text,
-  CHECK ((closure_generation IS NULL AND closure_proof IS NULL) OR
-         (NOT active AND closure_generation IS NOT NULL AND closure_generation = generation AND closure_proof IS NOT NULL))
+  closure_observer text,
+  CHECK ((closure_generation IS NULL AND closure_proof IS NULL AND closure_observer IS NULL) OR
+         (NOT active AND closure_generation IS NOT NULL AND closure_generation = generation
+          AND closure_proof IS NOT NULL AND closure_observer IS NOT NULL))
 );
 CREATE TABLE storage_contract_fixture.grant_state (
   grant_id text PRIMARY KEY,
@@ -32,13 +34,15 @@ CREATE TABLE storage_contract_fixture.intent (
   prepared_generation integer NOT NULL,
   state text NOT NULL CHECK (state IN ('prepared', 'unknown', 'refused-before-departure', 'reconciled')),
   observation_id text,
+  observation_actor text,
   outcome text,
   actual integer,
-  CHECK ((state = 'reconciled' AND observation_id IS NOT NULL AND outcome IS NOT NULL AND
+  CHECK ((state = 'reconciled' AND observation_id IS NOT NULL AND observation_actor IS NOT NULL AND outcome IS NOT NULL AND
           outcome IN ('applied', 'known-no-effect') AND actual IS NOT NULL AND actual BETWEEN 0 AND units AND
           (outcome <> 'known-no-effect' OR actual = 0)) OR
-         (state <> 'reconciled' AND observation_id IS NULL AND outcome IS NULL AND actual IS NULL)),
-  PRIMARY KEY (scope, actor, request_key)
+         (state <> 'reconciled' AND observation_id IS NULL AND observation_actor IS NULL AND outcome IS NULL AND actual IS NULL)),
+  PRIMARY KEY (scope, actor, request_key),
+  UNIQUE (scope, observation_id)
 );
 -- The capability/command type is fixed by this entry point. Production must
 -- source actor and generation through authority, not accept an agent assertion.
@@ -198,7 +202,7 @@ BEGIN
   ) SELECT COALESCE(sum(units), 0)::integer INTO released FROM refused;
   UPDATE storage_contract_fixture.scope_state
     SET active=false, generation=generation+1, reserved=reserved-released,
-      closure_generation=NULL, closure_proof=NULL WHERE scope=p_scope;
+      closure_generation=NULL, closure_proof=NULL, closure_observer=NULL WHERE scope=p_scope;
   RETURN 'stopped';
 END $$;
 
@@ -253,10 +257,10 @@ BEGIN
       AND capability='fixture.close-proof' AND generation=authority.generation AND active
   ) THEN RETURN 'denied-authority'; END IF;
   IF authority.closure_proof IS NOT NULL THEN
-    IF authority.closure_proof = p_proof THEN RETURN 'closed'; END IF;
+    IF authority.closure_proof = p_proof AND authority.closure_observer = p_observer THEN RETURN 'closed'; END IF;
     RETURN 'denied-proof';
   END IF;
-  UPDATE storage_contract_fixture.scope_state SET closure_generation=p_generation, closure_proof=p_proof
+  UPDATE storage_contract_fixture.scope_state SET closure_generation=p_generation, closure_proof=p_proof, closure_observer=p_observer
     WHERE scope=p_scope;
   RETURN 'closed';
 END $$;
@@ -292,7 +296,8 @@ BEGIN
   IF NOT FOUND OR seen.digest <> p_digest OR seen.prepared_generation <> p_prepared_generation OR
      p_actual > seen.units THEN RETURN 'denied-intent'; END IF;
   IF seen.state = 'reconciled' THEN
-    IF seen.observation_id = p_observation AND seen.outcome = p_outcome AND seen.actual = p_actual THEN
+    IF seen.observation_id = p_observation AND seen.observation_actor = p_observer AND
+      seen.outcome = p_outcome AND seen.actual = p_actual THEN
       RETURN 'reconciled';
     END IF;
     RETURN 'denied-observation';
@@ -302,7 +307,7 @@ BEGIN
   IF EXISTS (SELECT 1 FROM storage_contract_fixture.intent WHERE scope=p_scope AND observation_id=p_observation) THEN
     RETURN 'denied-observation';
   END IF;
-  UPDATE storage_contract_fixture.intent SET state='reconciled', observation_id=p_observation,
+  UPDATE storage_contract_fixture.intent SET state='reconciled', observation_id=p_observation, observation_actor=p_observer,
     outcome=p_outcome, actual=p_actual WHERE scope=p_scope AND actor=p_actor AND request_key=p_request_key;
   UPDATE storage_contract_fixture.scope_state SET reserved=reserved-seen.units, spent=spent+p_actual
     WHERE scope=p_scope;
@@ -310,7 +315,7 @@ BEGIN
 END $$;
 
 INSERT INTO storage_contract_fixture.scope_state (scope, generation, cap) VALUES
-  ('project-e', 1, 100), ('project-f', 1, 100), ('project-g', 1, 100);
+  ('project-e', 1, 100), ('project-f', 1, 100), ('project-g', 1, 100), ('project-h', 1, 100);
 INSERT INTO storage_contract_fixture.grant_state VALUES
   ('reserve-e', 'project-e', 'actor-fixture', 'fixture.reserve', 1, true),
   ('stop-e', 'project-e', 'owner-fixture', 'fixture.stop', 1, true),
@@ -318,4 +323,7 @@ INSERT INTO storage_contract_fixture.grant_state VALUES
   ('stop-f', 'project-f', 'owner-fixture', 'fixture.stop', 1, true),
   ('reserve-g', 'project-g', 'actor-fixture', 'fixture.reserve', 1, true),
   ('depart-g', 'project-g', 'actor-fixture', 'fixture.departure', 1, true),
-  ('stop-g', 'project-g', 'owner-fixture', 'fixture.stop', 1, true);
+  ('stop-g', 'project-g', 'owner-fixture', 'fixture.stop', 1, true),
+  ('reserve-h', 'project-h', 'actor-fixture', 'fixture.reserve', 1, true),
+  ('depart-h', 'project-h', 'actor-fixture', 'fixture.departure', 1, true),
+  ('stop-h', 'project-h', 'owner-fixture', 'fixture.stop', 1, true);
