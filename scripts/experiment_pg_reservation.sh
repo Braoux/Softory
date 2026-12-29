@@ -469,3 +469,103 @@ SQL
   WHERE s.scope='project-h' ORDER BY i.request_key")" \
   == $'f|0|15|closure-observer|req-one|terminal-observer|observation-one\nf|0|15|closure-observer|req-two|terminal-observer|observation-two' ]]
 echo 'PostgreSQL 16 attribution fixture: persisted synthetic proof actors, rejected changed actor and cross-intent observation reuse.'
+
+# Reprise is a separate synthetic gate; a stopped scope is quarantined. Build
+# one additional unresolved scope and three exact fixture approvals.
+[[ "$(sql softory_resume_setup -c "SELECT storage_contract_fixture.prepare('project-i','actor-fixture','reserve-i',1,'req-one',repeat('a',64),40)")" == 'prepared' ]]
+[[ "$(sql softory_resume_setup -c "SELECT storage_contract_fixture.declare_departure('project-i','actor-fixture','depart-i',1,'req-one',repeat('a',64))")" == 'unknown' ]]
+[[ "$(sql softory_resume_setup -c "SELECT storage_contract_fixture.stop_scope('project-i','owner-fixture','stop-i',1)")" == 'stopped' ]]
+sql softory_resume_setup <<'SQL'
+INSERT INTO storage_contract_fixture.grant_state VALUES
+  ('resume-d', 'project-d', 'owner-fixture', 'fixture.resume', 2, true),
+  ('resume-e', 'project-e', 'owner-fixture', 'fixture.resume', 2, true),
+  ('resume-i', 'project-i', 'owner-fixture', 'fixture.resume', 2, true),
+  ('close-i', 'project-i', 'closure-observer', 'fixture.close-proof', 2, true),
+  ('reserve-e-current', 'project-e', 'actor-fixture', 'fixture.reserve', 2, true),
+  ('resume-d-future-reserve', 'project-d', 'actor-new', 'fixture.reserve', 3, true);
+INSERT INTO storage_contract_fixture.resume_approval VALUES
+  ('project-d','approval-d',2,'owner-fixture','resume-d','close-proof-d','fixture-emitter','emitter-next'),
+  ('project-e','approval-e',2,'owner-fixture','resume-e','close-proof-e','fixture-emitter','emitter-next'),
+  ('project-i','approval-i',2,'owner-fixture','resume-i','close-proof-i','fixture-emitter','emitter-next');
+SQL
+[[ "$(sql softory_resume_verify -c "SELECT scope,generation,active,quarantined,reserved,spent FROM storage_contract_fixture.scope_state
+    WHERE scope IN ('project-d','project-e','project-i') ORDER BY scope")" \
+  == $'project-d|2|f|t|0|15\nproject-e|2|f|t|0|0\nproject-i|2|f|t|40|0' ]]
+[[ "$(sql softory_resume_verify -c "SELECT storage_contract_fixture.prepare('project-e','actor-fixture','reserve-e-current',2,'req-new',repeat('a',64),40)")" == 'denied-authority' ]]
+[[ "$(sql softory_resume_verify -c "SELECT storage_contract_fixture.resume_scope('project-e','owner-fixture','resume-e',2,'close-proof-e','approval-e','emitter-next')")" == 'denied-closure' ]]
+[[ "$(sql softory_resume_verify -c "SELECT storage_contract_fixture.record_closure('project-i','closure-observer','close-i',2,'fixture-emitter','close-proof-i')")" == 'closed' ]]
+[[ "$(sql softory_resume_verify -c "SELECT storage_contract_fixture.resume_scope('project-i','owner-fixture','resume-i',2,'close-proof-i','approval-i','emitter-next')")" == 'denied-unresolved' ]]
+
+resume_d="SELECT storage_contract_fixture.resume_scope('project-d','owner-fixture','resume-d',2,'close-proof-d','approval-d','emitter-next');"
+[[ "$(sql softory_resume_verify -c "SELECT storage_contract_fixture.resume_scope('project-d','owner-fixture','resume-d',1,'close-proof-d','approval-d','emitter-next')")" == 'denied-authority' ]]
+[[ "$(sql softory_resume_verify -c "SELECT storage_contract_fixture.resume_scope('project-d','terminal-observer','settle-d',2,'close-proof-d','approval-d','emitter-next')")" == 'denied-authority' ]]
+[[ "$(sql softory_resume_verify -c "SELECT storage_contract_fixture.resume_scope('project-d','owner-fixture','resume-d',2,'wrong-proof','approval-d','emitter-next')")" == 'denied-closure' ]]
+[[ "$(sql softory_resume_verify -c "SELECT storage_contract_fixture.resume_scope('project-d','owner-fixture','resume-d',2,'close-proof-d','approval-d','fixture-emitter')")" == 'denied-identity' ]]
+[[ "$(sql softory_resume_verify -c "SELECT storage_contract_fixture.resume_scope('project-d','owner-fixture','resume-d',2,'close-proof-d','missing-approval','emitter-next')")" == 'denied-approval' ]]
+[[ "$(sql softory_resume_verify -c "SELECT storage_contract_fixture.resume_scope('project-d','owner-fixture','resume-d',2,'close-proof-d','approval-d','substituted-emitter')")" == 'denied-approval' ]]
+[[ "$(sql softory_resume_verify -c "$resume_d")" == 'denied-future-grant' ]]
+# In this fixture, explicit removal of a premature grant is part of trusted
+# test setup with no workers running. It still uses the shared scope lock.
+sql softory_resume_setup <<'SQL'
+BEGIN;
+SELECT scope FROM storage_contract_fixture.scope_state WHERE scope='project-d' FOR UPDATE;
+UPDATE storage_contract_fixture.grant_state SET active=false WHERE grant_id='resume-d-future-reserve';
+COMMIT;
+SQL
+
+# Fail a transaction after the transition and history write, then observe the
+# exact stopped state from a different connection. This is a rollback test,
+# not a process or host failure.
+if sql softory_resume_failpoint >"$run/resume-failpoint.log" 2>&1 <<SQL
+BEGIN;
+$resume_d
+DO \$\$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM storage_contract_fixture.resume_history WHERE scope='project-d')
+     OR NOT EXISTS (SELECT 1 FROM storage_contract_fixture.scope_state WHERE scope='project-d' AND active)
+     OR EXISTS (SELECT 1 FROM storage_contract_fixture.grant_state WHERE scope='project-d' AND active) THEN
+    RAISE EXCEPTION 'fixture resume failpoint not reached';
+  END IF;
+  RAISE EXCEPTION 'softory_fixture_resume_intentional_failure';
+END \$\$;
+COMMIT;
+SQL
+then
+  echo 'Resume failpoint unexpectedly committed.' >&2
+  exit 1
+fi
+grep -q 'ERROR:  softory_fixture_resume_intentional_failure' "$run/resume-failpoint.log"
+[[ "$(sql softory_resume_verify -c "SELECT generation,active,quarantined,
+    (SELECT count(*) FROM storage_contract_fixture.resume_history WHERE scope='project-d'),
+    (SELECT active FROM storage_contract_fixture.grant_state WHERE grant_id='resume-d')
+    FROM storage_contract_fixture.scope_state WHERE scope='project-d'")" == '2|f|t|0|t' ]]
+
+# Two simultaneous calls contend on the scope row. A single restart/history
+# row commits; the second no longer has current authority and discloses nothing.
+ordered_fixture "$resume_d" "$resume_d" 840022
+grep -qx 'resumed' "$run/first-840022.log"
+grep -qx 'denied-authority' "$run/second-840022.log"
+[[ "$(sql softory_resume_verify -c "SELECT s.generation,s.active,s.quarantined,s.emitter,s.reserved,s.spent,
+    h.stopped_generation,h.resumed_generation,h.old_emitter,h.new_emitter,h.closure_proof,h.closure_observer,h.approver,h.approval_grant,h.approval_id
+  FROM storage_contract_fixture.scope_state s JOIN storage_contract_fixture.resume_history h USING(scope)
+  WHERE s.scope='project-d'")" \
+  == '3|t|f|emitter-next|0|15|2|3|fixture-emitter|emitter-next|close-proof-d|closure-observer|owner-fixture|resume-d|approval-d' ]]
+[[ "$(sql softory_resume_verify -c "SELECT count(*) FROM storage_contract_fixture.grant_state WHERE scope='project-d' AND active")" == '0' ]]
+[[ "$(sql softory_resume_verify -c "$resume_d")" == 'denied-authority' ]]
+[[ "$(sql softory_resume_verify -c "SELECT storage_contract_fixture.prepare('project-d','actor-fixture','reserve-d',1,'req-new',repeat('d',64),20)")" == 'denied-authority' ]]
+[[ "$(sql softory_resume_verify -c "SELECT storage_contract_fixture.prepare('project-d','actor-fixture','reserve-d',3,'req-new',repeat('d',64),20)")" == 'denied-authority' ]]
+[[ "$(sql softory_resume_verify -c "SELECT storage_contract_fixture.prepare('project-d','actor-new','resume-d-future-reserve',3,'req-new',repeat('d',64),20)")" == 'denied-authority' ]]
+[[ "$(sql softory_resume_verify -c "$settle_d")" == 'denied-authority' ]]
+
+# A fresh explicit grant must be inserted after resumption. No grant is
+# inferred from the resumed flag or restored from previous state.
+sql softory_resume_setup <<'SQL'
+BEGIN;
+SELECT scope FROM storage_contract_fixture.scope_state WHERE scope='project-d' FOR UPDATE;
+INSERT INTO storage_contract_fixture.grant_state VALUES
+  ('fresh-reserve-d','project-d','actor-new','fixture.reserve',3,true);
+COMMIT;
+SQL
+[[ "$(sql softory_resume_verify -c "SELECT storage_contract_fixture.prepare('project-d','actor-new','fresh-reserve-d',3,'req-new',repeat('d',64),20)")" == 'prepared' ]]
+[[ "$(sql softory_resume_verify -c "SELECT reserved || ':' || spent FROM storage_contract_fixture.scope_state WHERE scope='project-d'")" == '20:15' ]]
+[[ "$(sql softory_resume_verify -c "SELECT storage_contract_fixture.declare_departure('project-d','actor-new','fresh-reserve-d',3,'req-new',repeat('d',64))")" == 'denied-authority' ]]
+echo 'PostgreSQL 16 guarded resume fixture: quarantine retained until correlated approval and settlement; rollback, overlapping restart, old grants denied; fresh grant required.'
