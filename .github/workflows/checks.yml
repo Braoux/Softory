@@ -25,3 +25,5 @@ jobs:
           if NODE_OPTIONS=--no-warnings bash experiments/independent-evidence/run.sh; then exit 1; fi
           if NODE_PATH=fixture-invalid bash experiments/independent-evidence/run.sh; then exit 1; fi
           bash experiments/independent-evidence/run.sh
+      - name: Contrat hors VM de qualification dédiée (aucune invocation OCI)
+        run: python3 -I -B -m unittest discover -s experiments/dedicated-vm/guest -p test_qualify.py -v
