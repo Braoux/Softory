@@ -1,3 +1,4 @@
+import { runSupervisionHostScenario } from './supervision-host-fixture.mjs';
 import { runGateScenario } from './gate-fixture.mjs';
 import { checkFixtureConsent, fixtureConsentSubject, fixtureMandate, fixtureMissionContract } from './consent-fixture.mjs';
 import { planFixtureTeam } from './team-fixture.mjs';
@@ -13,6 +14,10 @@ const FIXTURE = 'softory-local-v1';
  * @returns {{code: number, output: string}}
  */
 export function runSimulation(args) {
+  if (args.length === 2 && args[0] === '--supervision-scenario' &&
+      ['reconnect', 'revoked'].includes(args[1])) {
+    return { code: 0, output: JSON.stringify(runSupervisionHostScenario(args[1])) };
+  }
   if (args.length === 2 && args[0] === '--gate-scenario' &&
       ['stop-before', 'stop-after-unknown', 'stop-after-observed'].includes(args[1])) {
     return { code: 0, output: JSON.stringify(runGateScenario(args[1])) };
