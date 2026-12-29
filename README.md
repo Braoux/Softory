@@ -48,6 +48,7 @@ npm run simulate -- --fixture
 npm run simulate -- --scenario nominal
 npm run simulate -- --scenario no-consent
 python3 scripts/check_mvp_traceability.py
+python3 scripts/check_qualification_ledger.py
 ```
 
 Les autres scénarios synthétiques disponibles à cette révision sont `revoked`, `ack-lost`, `no-verifier`, `refused`, `stale-consent` et `incomplete-discovery`. Les scénarios de porte d'arrêt (`--gate-scenario stop-before`, `stop-after-unknown`, `stop-after-observed`) restent synthétiques. Les scénarios de récupération (`--recovery-scenario restore-observed` et `restore-unknown`) et de supervision (`--supervision-scenario lifecycle`) sont aussi disponibles. Les modes réels sont refusés. Les reçus de publication sont fictifs, les coûts sont des unités synthétiques ; aucune PR GitHub n'est créée par le simulateur. La permission Node limite les accès du processus, mais ne remplace jamais l'isolation de l'exécuteur.
