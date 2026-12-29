@@ -37,9 +37,11 @@ test('each of the five scope types requires the exact path and kind', () => {
     ['mission', ['fixture-a', 'mission-a']], ['work', ['fixture-a', 'mission-a', 'work-a']],
   ]) {
     const scope = { kind, path };
+    const candidate = { ...record, scope, status: 'hypothesis' };
     const exact = { ...input, destination: scope,
-      record: { ...record, scope, status: 'hypothesis' },
-      current: { ...current, grants: [{ ...grant, scope }] } };
+      record: candidate,
+      current: { ...current, grants: [{ ...grant, scope }],
+        recordHeads: [{ recordId: candidate.id, scope, revision: candidate.revision, recordDigest: recordDigest(candidate) }] } };
     assert.equal(projectRecord(exact).disposition, 'read');
     assert.equal(projectRecord({ ...exact, destination: { kind, path: [...path, 'extra'] } }).disposition, 'denied');
   }
@@ -95,8 +97,31 @@ test('same id and revision cannot substitute the stored statement or provenance'
     { ...record, statement: 'Replaced content at the same revision.' },
     { ...record, provenance: { ...record.provenance, source: 'other-notes' } },
   ]) {
-    assert.equal(projectRecord({ ...input, record: altered }).reason, 'evidence-stale');
+    assert.equal(projectRecord({ ...input, record: altered }).reason, 'record-stale');
     assert.equal(projectBackupRecord({ ...input, backup: { policyVersion: 4, record: altered } }).reason,
       'backup-record-stale');
+  }
+});
+
+
+test('active hypotheses and contestations need a unique current head with exact payload', () => {
+  for (const status of ['hypothesis', 'contested']) {
+    const candidate = { ...record, status };
+    const exactHead = { recordId: candidate.id, scope: candidate.scope, revision: candidate.revision,
+      recordDigest: recordDigest(candidate) };
+    const exact = { ...current, recordHeads: [exactHead] };
+    assert.equal(projectRecord({ ...input, record: candidate, current: exact }).record.status, status);
+    assert.deepEqual(projectRecord({ ...input, record: candidate, current: { ...exact, recordHeads: undefined } }),
+      { disposition: 'denied', reason: 'current-state-unavailable' });
+    for (const heads of [[], [exactHead, exactHead], [{ ...exactHead, revision: 4 }],
+      [{ ...exactHead, scope: projectB }], [{ ...exactHead, recordDigest: 'a'.repeat(64) }]]) {
+      assert.deepEqual(projectRecord({ ...input, record: candidate, current: { ...exact, recordHeads: heads } }),
+        { disposition: 'denied', reason: 'record-stale' });
+    }
+    for (const altered of [{ ...candidate, revision: 2 }, { ...candidate, statement: 'Changed hypothesis' },
+      { ...candidate, provenance: { ...candidate.provenance, source: 'other-notes' } }]) {
+      assert.deepEqual(projectRecord({ ...input, record: altered, current: exact }),
+        { disposition: 'denied', reason: 'record-stale' });
+    }
   }
 });

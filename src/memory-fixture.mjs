@@ -72,11 +72,13 @@ export function projectRecord({ record, actorId, grantId, destination, current, 
     || !isId(record.provenance?.source) || !isVersion(record.provenance.revision)
     || typeof record.statement !== 'string') return deny('record-unusable');
   if (current.tombstones.some((entry) => matchesRecord(entry, record))) return deny('record-deleted');
-  if (backupPolicyVersion !== undefined) {
-    if (!Array.isArray(current.recordHeads)) return deny('current-state-unavailable');
-    const heads = current.recordHeads.filter((entry) => matchesRecord(entry, record));
-    if (heads.length !== 1 || heads[0].revision !== record.revision
-      || heads[0].recordDigest !== recordDigest(record)) return deny('backup-record-stale');
+  // Active data and a restored record both need the same current exact head.
+  // Without this check, a stale hypothesis could bypass evidence validation.
+  if (!Array.isArray(current.recordHeads)) return deny('current-state-unavailable');
+  const heads = current.recordHeads.filter((entry) => matchesRecord(entry, record));
+  if (heads.length !== 1 || heads[0].revision !== record.revision
+    || heads[0].recordDigest !== recordDigest(record)) {
+    return deny(backupPolicyVersion === undefined ? 'record-stale' : 'backup-record-stale');
   }
   const status = qualify(record, current.evidence);
   if (status === 'stale') return { disposition: 'denied', reason: 'evidence-stale', status };
