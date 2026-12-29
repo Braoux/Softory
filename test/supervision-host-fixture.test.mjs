@@ -132,3 +132,106 @@ test('CLI exposes reconnect and revoked fixtures without session handles or exte
   assert.equal(runSimulation(['--supervision-scenario', 'live']).code, 2);
   assert.equal(runSimulation(['--supervision-scenario', 'reconnect', '--repo=real']).code, 2);
 });
+
+
+const mission = 'fixture:lifecycle-mission';
+const missionChatRead = { type: 'mission-read', mission };
+const missionDashRead = { view: 'mission', id: mission };
+const missionChat = (action, version) => ({ type: 'mission-control', mission, action, version });
+const missionDash = (action, version) => ({ control: 'mission', id: mission, value: action, version });
+
+test('same host mission state, controlled suspension/stop and read after reconnect', () => {
+  const { client, fixtureControl } = createSupervisionHostFixture();
+  const a = client.connect(owner, project).session;
+  const b = client.connect(reader, project).session;
+  const initial = client.dashboard(b, missionDashRead);
+  assert.deepEqual(client.conversation(a, missionChatRead), initial);
+  assert.deepEqual(initial.budget, { limit: 100, reserved: 40, spent: 0 });
+  assert.equal(initial.evidence, 'unknown');
+  assert.equal(initial.phase, 'active');
+  assert.equal(initial.operational, false);
+  assert.equal(initial.externalEffects, 0);
+  for (const field of ['gate', 'intent', 'sender', 'grant', 'state']) assert.equal(Object.hasOwn(initial, field), false);
+  assert.deepEqual(client.dashboard(b, missionDash('stop', 0)), refused);
+  assert.deepEqual(client.dashboard(a, missionDash('suspend', 1)), refused);
+  assert.deepEqual(fixtureControl.recordMissionEvidence('applied'), refused);
+  assert.deepEqual(client.conversation(a, 'arrête la mission'), { status: 'clarification-required' });
+  assert.equal(client.dashboard(a, missionDash('suspend', 0)).phase, 'suspended');
+  const stopped = client.conversation(a, missionChat('stop', 1));
+  assert.equal(stopped.phase, 'stopped');
+  assert.equal(stopped.version, 2);
+  assert.equal(stopped.budget.reserved, 40);
+  client.disconnect(b);
+  assert.deepEqual(client.dashboard(b, missionDashRead), refused);
+  const b2 = client.reconnect(b, reader, project).session;
+  const read = client.conversation(b2, missionChatRead);
+  assert.equal(read.phase, 'stopped');
+  assert.equal(read.version, 2);
+  assert.deepEqual(read, client.dashboard(b2, missionDashRead));
+  assert.equal(read.budget.reserved, 40);
+  assert.deepEqual(client.conversation(a, missionChat('resume', 2)), refused);
+  const closed = fixtureControl.recordMissionEvidence('unknown');
+  assert.equal(closed.closure, 'fixture-closed');
+  assert.equal(closed.budget.reserved, 40);
+  assert.deepEqual(client.dashboard(a, missionDash('resume', closed.version)), refused);
+  const settled = fixtureControl.recordMissionEvidence('applied');
+  assert.deepEqual(settled.budget, { limit: 100, reserved: 0, spent: 15 });
+  assert.deepEqual(client.conversation(a, missionChat('resume', closed.version)), refused);
+  const resumed = client.dashboard(a, missionDash('resume', settled.version));
+  assert.equal(resumed.phase, 'active');
+  assert.deepEqual(client.dashboard(b2, missionDashRead).budget, { limit: 100, reserved: 0, spent: 15 });
+  assert.equal(client.conversation(b2, readChat).decision, 'pending');
+});
+
+test('mission control rights are separate from proposal decision, and cannot be widened', () => {
+  const { client, fixtureControl } = createSupervisionHostFixture();
+  const a = client.connect(owner, project).session;
+  const b = client.connect(reader, project).session;
+  assert.deepEqual(fixtureControl.restrictMission(owner, false), { status: 'restricted' });
+  assert.deepEqual(fixtureControl.restrictMission(owner, true), refused);
+  assert.deepEqual(client.dashboard(a, missionDashRead), refused);
+  client.disconnect(a);
+  const a2 = client.reconnect(a, owner, project).session;
+  assert.equal(client.conversation(a2, approve).status, 'decision-recorded');
+  assert.equal(client.dashboard(a2, missionDashRead).phase, 'active');
+  assert.deepEqual(client.conversation(a2, missionChat('stop', 0)), refused);
+  assert.deepEqual(client.dashboard(a2, missionDash('stop', 0)), refused);
+  assert.deepEqual(fixtureControl.restrictMission(reader, true), refused);
+  assert.deepEqual(client.conversation(b, missionChat('stop', 0)), refused);
+  assert.deepEqual(fixtureControl.restrict(owner, { mayRead: false, mayDecide: false }), { status: 'restricted' });
+  assert.deepEqual(client.dashboard(a2, missionDashRead), refused);
+  assert.equal(client.dashboard(b, missionDashRead).phase, 'active');
+});
+
+test('mission UI never accepts grants, proof injection, scope substitution or client state', () => {
+  const { client } = createSupervisionHostFixture();
+  const a = client.connect(owner, project).session;
+  for (const cmd of [
+    { ...missionChat('stop', 0), grant: { principal: owner, revoked: false } },
+    { ...missionChat('stop', 0), context: { project, principal: owner } },
+    { ...missionChat('stop', 0), state: { phase: 'active' } },
+    { ...missionChat('stop', 0), mission: 'fixture:other' },
+    { ...missionChatRead, version: 0 },
+    { type: 'mission-evidence', mission, disposition: 'applied' },
+    { ...missionChat('resume', 0), closure: 'fixture-closed' },
+  ]) assert.deepEqual(client.conversation(a, cmd), refused);
+  assert.deepEqual(client.dashboard(a, { ...missionDash('stop', 0), grant: {} }), refused);
+  assert.deepEqual(client.dashboard(a, { ...missionDashRead, id: 'fixture:other' }), refused);
+  assert.equal(Object.hasOwn(client, 'recordMissionEvidence'), false);
+  assert.equal(client.conversation(a, missionChatRead).phase, 'active');
+});
+
+test('CLI lifecycle scenario exposes only the filtered mission view and reunites it after reconnect', () => {
+  const reply = runSimulation(['--supervision-scenario', 'lifecycle']);
+  assert.equal(reply.code, 0);
+  const result = JSON.parse(reply.output);
+  assert.deepEqual(result, { mode: 'simulation', operational: false, externalEffects: 0, scenario: 'lifecycle',
+    initial: { phase: 'active', version: 0, budget: { limit: 100, reserved: 40, spent: 0 },
+      evidence: 'unknown', closure: 'not-proven' },
+    stop: 'control-recorded', oldSession: 'refused', readerReconnect: 'connected',
+    after: { phase: 'stopped', version: 1, budget: { limit: 100, reserved: 40, spent: 0 },
+      evidence: 'unknown', closure: 'not-proven' },
+    prematureResume: 'refused', unresolvedResume: 'refused', staleResume: 'refused', resume: 'control-recorded',
+    final: { phase: 'active', version: 4, budget: { limit: 100, reserved: 0, spent: 15 },
+      evidence: 'reconciled', closure: 'not-proven' } });
+});
