@@ -1,2 +1,74 @@
 # Softory
-Software factory
+
+**Une usine logicielle autonome qui transforme un objectif autorisé en résultat logiciel vérifiable.**
+
+Softory est un projet d'organisation logicielle adaptative et multi-agents. Il vise à composer une équipe adaptée à chaque mission, planifier, déléguer, réaliser, vérifier indépendamment et livrer une pull request documentée, sans imposer d'architecture au projet client.
+
+L'autonomie reste subordonnée au mandat humain : les permissions, le budget, la portée, la révocation, l'isolation et les preuves de qualité ne sont pas négociables.
+
+## Objectif du MVP
+
+Sur un dépôt existant et autorisé, Softory devra :
+
+1. Découvrir le projet et ses conventions, clarifier l’objectif et les critères.
+2. Présenter un mandat, des risques, un budget et des limites explicites.
+3. Constituer une équipe, exécuter des travaux isolés et vérifier les résultats indépendamment.
+4. Produire une PR avec preuves, coûts, limites et résultat, **sans fusion ni déploiement**.
+5. Conserver un état durable, permettre la supervision, l’arrêt, la révocation et la reprise.
+
+La conversation, le tableau de bord et l'API sont des interfaces prévues sur le même état. Le MVP ne fournit pas encore ces capacités en production.
+
+## État du projet — 29 décembre 2026
+
+**Softory est en développement.** La branche principale contient les fondations adoptées ; les travaux d'architecture et les prototypes sont dans des PR candidates empilées. Les résultats synthétiques et expérimentaux ne constituent pas une validation opérationnelle.
+
+| Chantier | État vérifié | Suivi |
+| --- | --- | --- |
+| Constitution et cahier des charges v0.1.0 | Adoptés et fusionnés : 54 décisions, 73 exigences dont 50 obligatoires MVP | [#3](https://github.com/Braoux/Softory/pull/3), [#4](https://github.com/Braoux/Softory/pull/4) |
+| Modèle du domaine et architecture | Candidats documentés, revus ; adoption/fusion encore distinctes | [#5](https://github.com/Braoux/Softory/pull/5), [#6](https://github.com/Braoux/Softory/pull/6) |
+| Socle JavaScript, autorité, budget et livraison | Démonstrateurs locaux sur données fictives | [#13](https://github.com/Braoux/Softory/pull/13), [#18](https://github.com/Braoux/Softory/pull/18), [#19](https://github.com/Braoux/Softory/pull/19) |
+| Persistance et vérification | Expériences transactionnelles SQLite/PostgreSQL, preuve distincte et Git local fictif ; pas de stockage de production ni d'isolation qualifiée | [#20](https://github.com/Braoux/Softory/pull/20), [#21](https://github.com/Braoux/Softory/pull/21), [#23](https://github.com/Braoux/Softory/pull/23) |
+| Supervision, équipe et consentement | Modèles synthétiques : état commun, mémoire cloisonnée, choix d'équipe et refus d'un consentement absent ou obsolète | [#22](https://github.com/Braoux/Softory/pull/22), [#25](https://github.com/Braoux/Softory/pull/25), [#27](https://github.com/Braoux/Softory/pull/27) |
+| Exécution isolée | Préflight Linux/WSL disponible ; isolation réseau obligatoire non démontrée sur le poste cloud | [#28](https://github.com/Braoux/Softory/pull/28), [#15](https://github.com/Braoux/Softory/issues/15) |
+
+Les PR candidates ci-dessus restent ouvertes au relevé. La CI de préflight peut réussir en démontrant un **refus correct** : elle ne prouve pas l'isolation du futur exécuteur. Aucun dépôt client, fournisseur de modèle, clé, dépense ou effet externe de mission n'est activé par ces démonstrateurs.
+
+## Essayer la simulation locale (branche candidate)
+
+Prérequis : Git, Node.js **24.24.0** et Python 3 pour le contrôle documentaire. Aucun compte de fournisseur ou secret nécessaire. La branche principale n'inclut pas encore le simulateur ; utiliser la révision candidate connue de la PR #27 :
+
+```sh
+git clone https://github.com/Braoux/Softory.git
+cd Softory
+git checkout --detach 21484dae373690b30b9e2df2ee4b3a0bd8411735
+npm test
+npm run simulate -- --fixture
+npm run simulate -- --scenario nominal
+npm run simulate -- --scenario no-consent
+python3 scripts/check_mvp_traceability.py
+```
+
+Les autres scénarios synthétiques disponibles à cette révision sont `revoked`, `ack-lost`, `no-verifier`, `refused` et `stale-consent`. Les modes réels sont refusés. Les reçus de publication sont fictifs, les coûts sont des unités synthétiques ; aucune PR GitHub n'est créée par le simulateur. La permission Node limite les accès du processus, mais ne remplace jamais l'isolation de l'exécuteur.
+
+Résultats CI reproductibles sur révisions précises : [consentement #27](https://github.com/Braoux/Softory/actions/runs/49918535804), [PostgreSQL #20](https://github.com/Braoux/Softory/actions/runs/49915993589), [Git local #23](https://github.com/Braoux/Softory/actions/runs/49918793496), [préflight #28](https://github.com/Braoux/Softory/actions/runs/49918677092). Ces preuves restent bornées aux fixtures.
+
+## Documentation et pilotage
+
+- [Constitution](docs/foundation/constitution.md) et [registre des 54 décisions](docs/foundation/decisions.md) — invariants adoptés.
+- [Cahier des charges](docs/specifications/requirements.md), [MVP](docs/specifications/mvp.md) et [traçabilité](docs/specifications/traceability.md).
+- [Domaine candidat](https://github.com/Braoux/Softory/pull/5) et [architecture candidate](https://github.com/Braoux/Softory/pull/6), avec ADR et modèle de menace sur leurs branches.
+- [Journal de développement candidat](https://github.com/Braoux/Softory/blob/feat/26-consent-fixture/docs/project/progress.md) ; [tickets ouverts](https://github.com/Braoux/Softory/issues) et [pull requests](https://github.com/Braoux/Softory/pulls).
+
+### Prochaines priorités
+
+1. Finaliser les revues et l'intégration autorisée du domaine et de l'architecture (#7, #8).
+2. Faire converger les contrôles d'autorité, le scénario synthétique et la réservation transactionnelle (#11, #12, #14).
+3. Démontrer l'isolation, la vérification indépendante, la révocation et la reprise (#15), sans contourner les restrictions de l'environnement.
+4. Relier la supervision, la composition d'équipe, le consentement et la barrière de livraison (#16, #17, #24, #26).
+5. Qualifier trois missions bornées sur un dépôt de démonstration, avant toute capacité réelle.
+
+Les changements doivent être liés à des tickets, vérifiés et documentés. Une PR réussie n'accorde aucun droit de production. Les capacités critiques restent désactivées tant que leurs contrôles et les autorisations applicables ne sont pas démontrés.
+
+## Statut et contribution
+
+Le projet vise un socle open source, mais **aucune licence précise n'a encore été adoptée**. Ne pas en déduire une autorisation de réutilisation ou de distribution. Les décisions importantes et les preuves doivent être documentées dans GitHub.
