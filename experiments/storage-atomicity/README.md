@@ -24,3 +24,9 @@ Enfin, le contrat d'admission local exige une autorité de fixture active de la 
 Les opérations `prepare`, `declare_departure` et `stop_scope` du même schéma expérimental acquièrent désormais le verrou de `scope_state`. Les oracles sur deux sessions simultanées sont : arrêt avant déclaration → 60 unités libérées ; déclaration avant arrêt → 40 retenues, 20 libérées. Le script observe le blocage entre sessions et relit les états persistés depuis une autre connexion. Les autres portées et la génération périmée restent interdites.
 
 La déclaration est uniquement une écriture SQL locale. Le script ne possède pas de transport, ne réactive pas la portée, n'observe pas un fournisseur et ne prouve pas l'arrêt réel d'un émetteur. Les contrôles d'identité et de grant sont fabriqués. La qualification de ce changement dépend de la CI Postgres de sa révision exacte ; elle ne constitue pas une preuve d'exécution ou de reprise opérationnelles.
+
+## Clôture et règlement (expérience suivante)
+
+Après arrêt, les deux oracles `prepare`/arrêt sont exercés sous deux sessions chevauchantes sur le contrat unifié. Une preuve locale de clôture est enregistrée par une capacité synthétique distincte ; sans cet événement, même une absence apparente ne libère rien. `settle` vérifie la portée, la génération d'arrêt, la preuve, l'acteur, la clé, le digest, l'ancienne génération, le résultat terminal et son coût borné. La transition déplace la valeur réservée vers `spent` dans la même transaction, une deuxième session concurrente ne doit pas compter le coût deux fois. Indéterminé ou résiduel restent bloqués. La portée reste arrêtée ; aucune reprise n'est ici possible.
+
+La valeur d'une preuve locale ne garantit pas la fermeture physique et un type d'observation n'est pas une attestation fournisseur. Ce test n'établit que la sémantique transactionnelle sous données fictives, dans la CI isolée. Aucun accès externe ni redémarrage opérationnel.
