@@ -115,3 +115,7 @@ Ce journal décrit un chantier candidat, pas une autorisation d'exploitation. Gi
 
 - Candidat depuis #52 exact `2488ac9` ; import de la mission et de la fixture de récupération #50 `3dfdc63` (3 fichiers identiques). CLI et script des tests réunissent uniquement les ajouts disjoints vérifiés contre l'ancêtre #46. Journaux de chaque branche conservés, pas de réécriture de source en conflit.
 - Contrôle CI propre et revue indépendante attendus. La réunion des modules ne démontre ni intégration du journal réel au tableau de bord, ni persistance, isolation, adoption ou activation.
+
+## 29 décembre 2026 — #17 registre de qualification
+
+- 50/50 oracles MVP ont une ligne de résultat limité et d'état opérationnel explicitement séparés ; toutes les lignes opérationnelles restent N/B. Références synthétiques, SQL, locales et blocages réels distincts, pas de test client déclaré exécuté. Vérification script CI de couverture, unicité et absence de promotion interdites. Aucun dépôt de démonstration autorisé ni capacité réelle.

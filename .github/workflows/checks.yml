@@ -19,3 +19,4 @@ jobs:
       - run: npm test
       - run: npm run simulate -- --fixture
       - run: python3 scripts/check_mvp_traceability.py
+      - run: python3 scripts/check_qualification_ledger.py
