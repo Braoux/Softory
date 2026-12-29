@@ -1,3 +1,4 @@
+import { runGateScenario } from './gate-fixture.mjs';
 import { checkFixtureConsent, fixtureConsentSubject, fixtureMandate } from './consent-fixture.mjs';
 import { planFixtureTeam } from './team-fixture.mjs';
 import { createFixture, reserve, markUnknown, reconcile } from './mission.mjs';
@@ -12,6 +13,10 @@ const FIXTURE = 'softory-local-v1';
  * @returns {{code: number, output: string}}
  */
 export function runSimulation(args) {
+  if (args.length === 2 && args[0] === '--gate-scenario' &&
+      ['stop-before', 'stop-after-unknown', 'stop-after-observed'].includes(args[1])) {
+    return { code: 0, output: JSON.stringify(runGateScenario(args[1])) };
+  }
   if (args.length === 2 && args[0] === '--scenario' &&
       ['nominal', 'revoked', 'ack-lost', 'no-verifier', 'refused', 'no-consent', 'stale-consent'].includes(args[1])) {
     return { code: 0, output: JSON.stringify(runScenario(args[1])) };
