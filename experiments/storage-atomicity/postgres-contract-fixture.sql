@@ -46,6 +46,20 @@ CREATE TABLE storage_contract_fixture.intent (
   PRIMARY KEY (scope, actor, request_key),
   UNIQUE (scope, observation_id)
 );
+-- Durable declaration marker, not a transport queue or an observed effect.
+-- New declaration path writes this row and intent state atomically.
+CREATE TABLE storage_contract_fixture.local_outbox (
+  scope text NOT NULL,
+  actor text NOT NULL,
+  request_key text NOT NULL,
+  digest text NOT NULL,
+  declared_generation integer NOT NULL CHECK (declared_generation > 0),
+  emitter text NOT NULL,
+  units integer NOT NULL CHECK (units > 0),
+  state text NOT NULL CHECK (state IN ('declared', 'reconciled')),
+  PRIMARY KEY (scope, actor, request_key),
+  FOREIGN KEY (scope, actor, request_key) REFERENCES storage_contract_fixture.intent(scope, actor, request_key)
+);
 -- The capability/command type is fixed by this entry point. Production must
 -- source actor and generation through authority, not accept an agent assertion.
 -- Grant or generation changes must serialize against the same scope lock.
@@ -161,6 +175,7 @@ CREATE FUNCTION storage_contract_fixture.declare_departure(
 ) RETURNS text LANGUAGE plpgsql SET search_path = pg_catalog AS $$
 DECLARE
   authority storage_contract_fixture.scope_state%ROWTYPE;
+  held_units integer;
 BEGIN
   IF p_scope IS NULL OR p_actor IS NULL OR p_grant IS NULL OR p_generation IS NULL
      OR p_request_key IS NULL OR p_request_key !~ '^[a-z0-9-]{1,48}$'
@@ -175,8 +190,11 @@ BEGIN
   ) THEN RETURN 'denied-authority'; END IF;
   UPDATE storage_contract_fixture.intent SET state='unknown'
     WHERE scope=p_scope AND actor=p_actor AND request_key=p_request_key AND digest=p_digest
-      AND prepared_generation=authority.generation AND state='prepared';
+      AND prepared_generation=authority.generation AND state='prepared'
+      RETURNING units INTO held_units;
   IF NOT FOUND THEN RETURN 'denied-intent'; END IF;
+  INSERT INTO storage_contract_fixture.local_outbox VALUES
+    (p_scope, p_actor, p_request_key, p_digest, authority.generation, authority.emitter, held_units, 'declared');
   RETURN 'unknown';
 END $$;
 
@@ -297,6 +315,14 @@ BEGIN
     WHERE scope=p_scope AND actor=p_actor AND request_key=p_request_key;
   IF NOT FOUND OR seen.digest <> p_digest OR seen.prepared_generation <> p_prepared_generation OR
      p_actual > seen.units THEN RETURN 'denied-intent'; END IF;
+  -- A durable declaration is needed even for a duplicate settlement. Do not
+  -- infer an outbox record from an unknown intent or a fabricated observation.
+  IF NOT EXISTS (SELECT 1 FROM storage_contract_fixture.local_outbox o
+     WHERE o.scope=seen.scope AND o.actor=seen.actor AND o.request_key=seen.request_key
+       AND o.digest=seen.digest AND o.declared_generation=seen.prepared_generation AND o.units=seen.units
+       AND o.emitter=authority.emitter AND o.state=CASE WHEN seen.state='reconciled' THEN 'reconciled' ELSE 'declared' END) THEN
+    RETURN 'denied-outbox';
+  END IF;
   IF seen.state = 'reconciled' THEN
     IF seen.observation_id = p_observation AND seen.observation_actor = p_observer AND
       seen.outcome = p_outcome AND seen.actual = p_actual THEN
@@ -311,6 +337,8 @@ BEGIN
   END IF;
   UPDATE storage_contract_fixture.intent SET state='reconciled', observation_id=p_observation, observation_actor=p_observer,
     outcome=p_outcome, actual=p_actual WHERE scope=p_scope AND actor=p_actor AND request_key=p_request_key;
+  UPDATE storage_contract_fixture.local_outbox SET state='reconciled'
+    WHERE scope=p_scope AND actor=p_actor AND request_key=p_request_key;
   UPDATE storage_contract_fixture.scope_state SET reserved=reserved-seen.units, spent=spent+p_actual
     WHERE scope=p_scope;
   RETURN 'reconciled';
@@ -391,7 +419,8 @@ BEGIN
   IF authority.reserved <> 0 OR EXISTS (
     SELECT 1 FROM storage_contract_fixture.intent
     WHERE scope=p_scope AND state IN ('prepared', 'unknown')
-  ) THEN RETURN 'denied-unresolved'; END IF;
+  ) OR EXISTS (SELECT 1 FROM storage_contract_fixture.local_outbox WHERE scope=p_scope AND state='declared') THEN
+    RETURN 'denied-unresolved'; END IF;
   IF NOT EXISTS (SELECT 1 FROM storage_contract_fixture.resume_approval WHERE scope=p_scope
      AND approval_id=p_approval AND generation=authority.generation AND approver=p_approver
      AND approval_grant=p_grant AND closure_proof=p_closure_proof AND old_emitter=authority.emitter
@@ -430,3 +459,10 @@ INSERT INTO storage_contract_fixture.grant_state VALUES
   ('reserve-k', 'project-k', 'actor-fixture', 'fixture.reserve', 1, true),
   ('depart-k', 'project-k', 'actor-fixture', 'fixture.departure', 1, true),
   ('stop-k', 'project-k', 'owner-fixture', 'fixture.stop', 1, true);
+
+-- Additional fixed local process scope. No actual provider or transport.
+INSERT INTO storage_contract_fixture.scope_state (scope, generation, cap) VALUES ('project-l', 1, 100);
+INSERT INTO storage_contract_fixture.grant_state VALUES
+  ('reserve-l', 'project-l', 'actor-fixture', 'fixture.reserve', 1, true),
+  ('depart-l', 'project-l', 'actor-fixture', 'fixture.departure', 1, true),
+  ('stop-l', 'project-l', 'owner-fixture', 'fixture.stop', 1, true);
