@@ -68,10 +68,25 @@ if ! "$runtime" --version >"$scratch/version.log" 2>&1; then
   cat "$scratch/version.log"; echo 'status=runtime-version-refused evidence=not-demonstrated'; exit 2
 fi
 cat "$scratch/version.log"
-"$runtime" --help >"$scratch/help.log" 2>&1 || true
-if ! grep -Fq 'release-20261229.0' "$scratch/version.log" || ! grep -Eq '(^|[[:space:]])-{1,2}directfs([[:space:]=]|$)' "$scratch/help.log"; then
-  echo 'status=runtime-flag-or-version-unavailable evidence=not-demonstrated'; exit 2
+# Exact-release CLI source: --help is abbreviated; flags enumerates all registered globals.
+if ! "$runtime" flags >"$scratch/flags.log" 2>&1; then
+  echo 'status=runtime-flag-introspection-refused evidence=not-demonstrated'; exit 2
 fi
+if ! grep -Fxq 'runsc version release-20261229.0' "$scratch/version.log"; then
+  echo 'status=runtime-version-mismatch evidence=not-demonstrated'; exit 2
+fi
+for flag in directfs platform network; do
+  if ! grep -Eq "^[[:space:]]+-${flag}([[:space:]=]|$)" "$scratch/flags.log"; then
+    echo "status=runtime-flag-unavailable flag=$flag evidence=not-demonstrated"; exit 2
+  fi
+done
+# The exact CLI calls flag.Parse() before the version early-exit; acceptance is necessary,
+# but not alone proof of runtime enforcement. The runtime_ctl above uses the same flags.
+if ! "$runtime" --platform=systrap --network=none --directfs=false --version >"$scratch/parsed.log" 2>&1 ||
+   ! cmp -s "$scratch/version.log" "$scratch/parsed.log"; then
+  echo 'status=runtime-flag-parse-refused evidence=not-demonstrated'; exit 2
+fi
+echo 'exact-flags-parsed=platform:systrap,network:none,directfs:false'
 printf 'runsc-binary-sha256='
 sha256sum -- "$runtime" | cut -d ' ' -f1
 if ! timeout 20s cc -static -O2 -Wall -Wextra "$dir/probe.c" -o "$scratch/probe" >"$scratch/compile.log" 2>&1; then
