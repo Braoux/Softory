@@ -103,8 +103,18 @@ export function reconcilePublication(fixture, candidate, verification, permit) {
   if (!identified(candidate, verification, fixture, permit)) {
     return { fixture, status: 'refused', receipt: null };
   }
-  const receipt = fixture.receipts.get(candidate.digest) ?? null;
-  return { fixture, status: receipt ? 'recorded' : 'not-observed', receipt };
+  if (!fixture.receipts.has(candidate.digest)) return { fixture, status: 'not-observed', receipt: null };
+  const receipt = fixture.receipts.get(candidate.digest);
+  // A malformed/inconsistent internal receipt must not authorize delivery or a new publication.
+  return validReceipt(receipt, candidate) ? { fixture, status: 'recorded', receipt }
+    : { fixture, status: 'unknown', receipt: null };
+}
+
+function validReceipt(receipt, candidate) {
+  return receipt?.kind === 'fixture:synthetic-pr' && receipt.fixtureOnly === true &&
+    receipt.githubCreated === false && receipt.id === 'fixture:pr:' + candidate.digest &&
+    receipt.repository === candidate.repository && receipt.base === candidate.base &&
+    receipt.verifiedDigest === candidate.digest;
 }
 
 // A synthetic backup must never act as a second sender. The trusted fixture
@@ -138,9 +148,6 @@ export function observeRestoredFixture(fixture, candidate, verification, permit)
   const expected = verification && verifyFixture(candidate, verification);
   if (!expected || expected.verifiedDigest !== verification.verifiedDigest) return deny;
   const receipt = fixture.receipts.get(candidate.digest);
-  if (!receipt || receipt.kind !== 'fixture:synthetic-pr' || receipt.fixtureOnly !== true ||
-      receipt.githubCreated !== false || receipt.id !== 'fixture:pr:' + candidate.digest ||
-      receipt.repository !== candidate.repository || receipt.base !== candidate.base ||
-      receipt.verifiedDigest !== candidate.digest) return { fixture, status: 'unknown', receipt: null };
+  if (!validReceipt(receipt, candidate)) return { fixture, status: 'unknown', receipt: null };
   return { fixture, status: 'recorded', receipt };
 }

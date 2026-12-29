@@ -110,3 +110,20 @@ test('two fixed scopes keep discovery, verification, receipts and restore inspec
   assert.equal(unknownRestore.receipts.size, 0);
   assert.equal(unknownRestore.quarantined, true);
 });
+
+test('an inconsistent internal receipt stays unknown and cannot authorize replay', () => {
+  const clean = createPublicationFixture();
+  const published = publishFixture(clean, candidate, verification, permit);
+  for (const invalid of [{ ...published.receipt, repository: 'fixture:other-repository' },
+    { ...published.receipt, verifiedDigest: 'other' }, { ...published.receipt, githubCreated: true }, null]) {
+    const corrupt = { ...published.fixture, receipts: new Map([[candidate.digest, invalid]]) };
+    const normal = reconcilePublication(corrupt, candidate, verification, permit);
+    assert.deepEqual(normal, { fixture: corrupt, status: 'unknown', receipt: null });
+    assert.deepEqual(publishFixture(corrupt, candidate, verification, permit), normal);
+    const restored = restorePublicationFixture(clean, corrupt);
+    assert.deepEqual(observeRestoredFixture(restored, candidate, verification, fixtureRestoreInspectionPermit(candidate, 2)),
+      { fixture: restored, status: 'unknown', receipt: null });
+    assert.equal(corrupt.receipts.get(candidate.digest), invalid);
+    assert.equal(restored.quarantined, true);
+  }
+});
