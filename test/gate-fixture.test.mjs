@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createGateFixture, reserveGate, departGate, stopGate, observeGate, resumeGate } from '../src/gate-fixture.mjs';
+import { createGateFixture, reserveGate, departGate, stopGate, recordClosureGate, observeGate, resumeGate } from '../src/gate-fixture.mjs';
 import { runSimulation } from '../src/simulation.mjs';
 
 const request = { key: 'fixture:one', digest: 'fixture:digest', amount: 40, epoch: 1, sender: 'fixture:sender-a' };
 const proof = { observer: 'fixture:independent-observer', kind: 'fixture:old-sender-closed',
   epoch: 2, oldSender: request.sender, newSender: 'fixture:sender-b' };
 const authorization = { kind: 'fixture:resume-authorization', principal: 'fixture:owner', epoch: 2, sender: proof.newSender };
-const evidence = { key: request.key, digest: request.digest, epoch: 1,
+const evidence = { kind: 'fixture:terminal-observation', key: request.key, digest: request.digest, epoch: 1,
   observer: proof.observer, disposition: 'applied', actual: 15 };
 const held = () => reserveGate(createGateFixture(), request).state;
 
@@ -35,8 +35,16 @@ test('declare departure uncertainty once; stop retains reservation and blocks re
 });
 
 test('uncertainty needs correlated distinct evidence, not time or sender', () => {
-  const stopped = stopGate(departGate(held(), request).state).state;
-  for (const bad of [undefined, { ...evidence, observer: request.sender }, { ...evidence, epoch: 2 },
+  const before = stopGate(departGate(held(), request).state).state;
+  const noEffect = { ...evidence, disposition: 'known-no-effect', actual: 0 };
+  assert.deepEqual(observeGate(before, noEffect), { state: before, outcome: 'refused' });
+  assert.deepEqual(observeGate(before, evidence), { state: before, outcome: 'refused' });
+  assert.equal(before.budget.reserved, 40);
+  const stopped = recordClosureGate(before, proof).state;
+  const noEffectSettled = observeGate(stopped, noEffect);
+  assert.equal(noEffectSettled.outcome, 'reconciled');
+  assert.deepEqual(noEffectSettled.state.budget, { limit: 100, reserved: 0, spent: 0 });
+  for (const bad of [undefined, { ...evidence, kind: 'fixture:observation' }, { ...evidence, observer: request.sender }, { ...evidence, epoch: 2 },
     { ...evidence, digest: 'different' }, { ...evidence, key: 'different' },
     { ...evidence, actual: 41 }, { ...evidence, disposition: 'residual' }, { ...evidence, disposition: 'timeout' },
     { ...evidence, disposition: 'known-no-effect' }]) {
@@ -50,7 +58,13 @@ test('uncertainty needs correlated distinct evidence, not time or sender', () =>
 });
 
 test('resume requires a correlated closure proof and old sender stays refused', () => {
-  const stopped = stopGate(held()).state;
+  const before = stopGate(held()).state;
+  assert.deepEqual(resumeGate(before, proof, authorization), { state: before, outcome: 'refused' });
+  for (const bad of [undefined, { ...proof, epoch: 1 }, { ...proof, observer: request.sender },
+    { ...proof, oldSender: proof.newSender }, { ...proof, newSender: 'fixture:other' }]) {
+    assert.deepEqual(recordClosureGate(before, bad), { state: before, outcome: 'refused' });
+  }
+  const stopped = recordClosureGate(before, proof).state;
   for (const bad of [undefined, { ...proof, epoch: 1 }, { ...proof, observer: request.sender },
     { ...proof, oldSender: proof.newSender }, { ...proof, newSender: 'fixture:other' }]) {
     assert.deepEqual(resumeGate(stopped, bad, authorization), { state: stopped, outcome: 'refused' });
@@ -78,7 +92,7 @@ test('public simulation entry exposes exactly the three fixed scenarios without 
     assert.equal(reply.code, 0);
     const value = JSON.parse(reply.output);
     assert.deepEqual(value, { mode: 'simulation', operational: false, externalEffects: 0, scenario: mode,
-      oldSender: 'refused', resumeWithoutProof: 'refused', resumeWithoutAuthorization: 'refused', resumeBeforeObservation: early,
+      oldSender: 'refused', closure: 'closed', resumeBeforeClosure: 'refused', resumeWithoutProof: 'refused', resumeWithoutAuthorization: 'refused', resumeBeforeObservation: early,
       observation, resume, status, budget: { limit: 100, reserved, spent }, epoch: 2, stopped: resume === 'refused' });
   }
   assert.equal(runSimulation(['--gate-scenario', 'live']).code, 2);
