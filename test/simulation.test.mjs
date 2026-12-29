@@ -10,7 +10,7 @@ test('consent binds exact typed decision and current mandate fields', () => {
     command: { type: 'decide', proposal: 'fixture:proposal', version: 0, decision: 'approved', consentFor: fixtureConsentSubject(current) } };
   const check = changes => checkFixtureConsent({ current, submitted: { ...submitted, ...changes } }).status;
   assert.equal(check({}), 'granted');
-  const next = { ...current, digest: 'd'.repeat(64) };
+  const next = fixtureMandate({ base: 'fixture:r1', digest: 'd'.repeat(64) });
   assert.equal(checkFixtureConsent({ current: next, submitted: { ...submitted, binding: next } }).status,
     'no-consent');
   for (const command of ['oui', { type: 'fixture:team-proposal' }, { type: 'fixture:publication-permit' },
@@ -18,7 +18,8 @@ test('consent binds exact typed decision and current mandate fields', () => {
   assert.equal(check({ context: { ...submitted.context, principal: 'fixture:reader' } }), 'no-consent');
   assert.equal(check({ context: { ...submitted.context, project: 'fixture:other' } }), 'no-consent');
   for (const change of [{ cap: 41 }, { goal: 'fixture:other' }, { digest: 'a'.repeat(64) },
-    { revision: 'fixture:r2' }, { mission: 'other' }, { mandate: 'fixture:mandate/v2' }]) {
+    { revision: 'fixture:r2' }, { mission: 'other' }, { mandate: 'fixture:mandate/v2' },
+    { contractDigest: 'f'.repeat(64) }, { stateVersion: 2 }]) {
     assert.equal(check({ binding: { ...current, ...change } }), 'stale-consent');
   }
 });
