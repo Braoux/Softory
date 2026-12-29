@@ -1,0 +1,58 @@
+name: Separate hosted synthetic evidence artifact
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/separated-evidence.yml"
+      - "experiments/independent-evidence/separate-jobs.sh"
+permissions:
+  contents: read
+jobs:
+  producer:
+    if: github.repository == 'Braoux/Softory' && github.actor == 'Braoux' && github.event.pull_request.head.repo.full_name == 'Braoux/Softory' && github.event.pull_request.head.ref == 'experiment/15-separated-artifact' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
+      - run: bash experiments/independent-evidence/separate-jobs.sh produce
+      - name: Upload single raw synthetic evidence
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/softory-evidence-v2-out/evidence.json
+          archive: false
+          overwrite: false
+          retention-days: 1
+          if-no-files-found: error
+  verifier:
+    needs: producer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
+      - name: Require single artifact ID from this run's producer
+        env:
+          FIXTURE_ARTIFACT_ID: ${{ needs.producer.outputs.artifact_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "${FIXTURE_ARTIFACT_ID:-}" =~ ^[0-9]+$ ]]
+      - name: Download exact raw artifact; never extract an archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.producer.outputs.artifact_id }}
+          path: ${{ runner.temp }}/softory-evidence-v2-in
+          skip-decompress: true
+          digest-mismatch: error
+      - run: bash experiments/independent-evidence/separate-jobs.sh verify
