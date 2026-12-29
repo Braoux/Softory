@@ -38,3 +38,8 @@ Ce journal décrit un chantier candidat, pas une autorisation d'exploitation. Gi
 
 - Point de convergence depuis #30 `69f7548002030891c4b0a5fd3befb6f2a4a480fa`, import des cinq fichiers documentaires/contrôle de traçabilité issus de #32 `509c5ae17f96b617408054d237038453c120a6e0` : quatre versions préexistantes identiques à leur base #6, nouveau fichier de traçabilité absent ; référentiels, modèle et transitions identiques. Journal commun préservé une seule fois, sections propres aux deux piles conservées. Aucun code applicatif, test Node, constitution, cahier des charges, README ou workflow modifié.
 - La CI standard de la pile #30 doit vérifier sur checkout propre le script de matrice étendu, la suite Node et le scénario fixture. La convergence ne constitue ni une adoption des PR sources, ni une activation de capacité, ni une preuve opérationnelle. Relecture indépendante du delta et constat CI exact nécessaires avant toute intégration.
+
+## 29 décembre 2026 — #12 diagnostic incomplet, fixture uniquement
+
+- Ajout d'un profil local fixe qui rend `status.txt` non observé à la révision `fixture:r1`. Le diagnostic distingue information manquante et absence prouvée, l'empreinte inclut les observations et les lacunes ; la préparation refuse un snapshot incomplet ou modifié même si son statut est falsifié.
+- Le scénario CLI `--scenario incomplete-discovery` s'arrête avant consentement et engagement : zéro réserve, consommation, reçu et effet externe. Les deux tests nouveaux doivent être exécutés en CI sur checkout propre, avec la suite existante et le contrôle de matrice. Aucune découverte de dépôt réel, authentification, preuve SHA Git, preuve de restauration ou cloisonnement inter-projet n'est revendiquée.

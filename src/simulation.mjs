@@ -18,7 +18,7 @@ export function runSimulation(args) {
     return { code: 0, output: JSON.stringify(runGateScenario(args[1])) };
   }
   if (args.length === 2 && args[0] === '--scenario' &&
-      ['nominal', 'revoked', 'ack-lost', 'no-verifier', 'refused', 'no-consent', 'stale-consent'].includes(args[1])) {
+      ['nominal', 'revoked', 'ack-lost', 'no-verifier', 'refused', 'no-consent', 'stale-consent', 'incomplete-discovery'].includes(args[1])) {
     return { code: 0, output: JSON.stringify(runScenario(args[1])) };
   }
   if (args.length !== 1 || args[0] !== '--fixture') {
@@ -57,8 +57,10 @@ function runScenario(kind) {
   const authorizedImplementer = 'fixture:implementer';
   if (implementer?.agentId !== authorizedImplementer || !reviewer || reviewer === implementer.agentId || plan.proposedUnits > authorizedCap ||
       plan.cap !== authorizedCap || authorizedCap > budget.limit) throw new Error('inconsistent fixture team');
-  const snapshot = discoverFixture();
+  const snapshot = discoverFixture(kind === 'incomplete-discovery' ? 'unobserved-status' : 'complete');
   const candidate = prepareChange(snapshot);
+  if (!candidate) return halted({ discoveryRevision: snapshot.revision,
+    discoveryDigest: snapshot.digest, discovery: snapshot.diagnostic, disposition: 'blocked-discovery' });
   const mandate = fixtureMandate(candidate);
   const submitted = kind === 'no-consent' ? undefined : {
     binding: kind === 'stale-consent' ? { ...mandate, revision: 'fixture:r9' } : mandate,

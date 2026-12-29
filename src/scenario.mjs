@@ -11,13 +11,24 @@ const EXECUTOR = 'fixture:implementer';
 const VERIFY_ROLE = 'fixture:verifier';
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
-export function discoverFixture() {
-  const snapshot = { id: REPOSITORY.id, revision: REPOSITORY.revision,
-    files: Object.entries(REPOSITORY.files).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0) };
+// Fixed profiles only; lack of an observation is not evidence that a file is absent.
+export function discoverFixture(profile = 'complete') {
+  if (!['complete', 'unobserved-status'].includes(profile)) throw new Error('unknown fixture discovery profile');
+  const gaps = profile === 'unobserved-status'
+    ? [{ path: CHANGE.path, status: 'not-observed', reason: 'fixture:read-unavailable' }] : [];
+  const files = Object.entries(REPOSITORY.files)
+    .filter(([path]) => !gaps.some(gap => gap.path === path))
+    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  const snapshot = { id: REPOSITORY.id, revision: REPOSITORY.revision, files,
+    diagnostic: { status: gaps.length ? 'incomplete' : 'complete', gaps } };
   return { ...snapshot, digest: digest(snapshot) };
 }
 
 export function prepareChange(snapshot) {
+  if (!snapshot || snapshot.diagnostic?.status !== 'complete' || snapshot.diagnostic.gaps?.length !== 0) return null;
+  const { digest: observedDigest, ...observedPayload } = snapshot;
+  // Independently pin every observed input, including completeness and revision.
+  if (observedDigest !== discoverFixture().digest || digest(observedPayload) !== observedDigest) return null;
   const candidate = { repository: snapshot.id, base: snapshot.revision,
     snapshot: snapshot.digest, change: CHANGE, executor: EXECUTOR };
   return { ...candidate, digest: digest(candidate) };
@@ -26,7 +37,7 @@ export function prepareChange(snapshot) {
 export function verifyFixture(candidate, { principal, role, criteria }) {
   // The verifier owns the baseline and recomputes the expected fixture result.
   const reference = prepareChange(discoverFixture());
-  if (role !== VERIFY_ROLE || principal !== 'fixture:independent-reviewer' ||
+  if (!candidate || role !== VERIFY_ROLE || principal !== 'fixture:independent-reviewer' ||
       principal === candidate.executor || criteria !== CRITERIA ||
       candidate.repository !== reference.repository || candidate.base !== reference.base ||
       candidate.snapshot !== reference.snapshot || candidate.executor !== reference.executor ||

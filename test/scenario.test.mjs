@@ -51,3 +51,21 @@ test('lost acknowledgement is reconciled from observed state, without duplicates
   assert.deepEqual(repeated.receipt, known.receipt);
   assert.equal(repeated.fixture.receipts.size, 1);
 });
+
+test('unobserved fixture input is reported as unknown, not absent; preparation stays blocked', () => {
+  const nominal = discoverFixture();
+  const incomplete = discoverFixture('unobserved-status');
+  assert.deepEqual(incomplete.files.map(([path]) => path), ['README.md']);
+  assert.deepEqual(incomplete.diagnostic, { status: 'incomplete', gaps: [
+    { path: 'status.txt', status: 'not-observed', reason: 'fixture:read-unavailable' },
+  ] });
+  assert.equal(incomplete.revision, nominal.revision);
+  assert.notEqual(incomplete.digest, nominal.digest);
+  assert.equal(prepareChange(incomplete), null);
+  assert.equal(prepareChange({ ...incomplete, diagnostic: nominal.diagnostic }), null);
+  assert.equal(prepareChange({ ...incomplete, diagnostic: nominal.diagnostic, digest: nominal.digest }), null);
+  assert.equal(prepareChange({ ...nominal, revision: 'fixture:r2' }), null);
+  assert.deepEqual(discoverFixture(), nominal);
+  assert.throws(() => discoverFixture('live'), /unknown fixture discovery profile/);
+  assert.equal(verifyFixture(null, reviewer), null);
+});
