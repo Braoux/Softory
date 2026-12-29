@@ -25,6 +25,7 @@ function admitted(request, grants, now, action = ACTION) {
     if (matches.length !== 1) return false;
     const grant = matches[0];
     return grant.principal === request.principal && grant.action === action &&
+      grant.sender === request.sender && grant.epoch === request.epoch &&
       grant.revoked === false && Number.isSafeInteger(grant.from) &&
       Number.isSafeInteger(grant.until) && grant.from <= now && now < grant.until &&
       grant.scope && LAYERS.slice(0, index + 1).every(key => grant.scope[key] === request[key]);

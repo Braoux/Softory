@@ -10,6 +10,7 @@ const request = {
 const layers = ['instance', 'project', 'mission'];
 const grants = layers.map((layer, i) => ({
   layer, principal: request.principal, action: request.action, from: 1, until: 10, revoked: false,
+  sender: request.sender, epoch: request.epoch,
   scope: Object.fromEntries(layers.slice(0, i + 1).map(key => [key, request[key]])),
 }));
 const revoked = grants.map((grant, i) => ({ ...grant, revoked: i === 1 }));
@@ -38,6 +39,10 @@ test('deny missing, expired, wrong scope/action and revoked layer; no replay aft
     [{ ...request, project: 'foreign' }, grants, 2],
     [{ ...request, principal: 'another' }, grants, 2],
     [{ ...request, action: 'external:write' }, grants, 2],
+    [{ ...request, sender: 'fixture:other-sender' }, grants, 2],
+    [{ ...request, epoch: 2 }, grants, 2],
+    [request, grants.map((grant, index) => index === 1 ? { ...grant, epoch: 2 } : grant), 2],
+    [request, grants.map((grant, index) => index === 1 ? { ...grant, sender: 'other' } : grant), 2],
   ]) assert.deepEqual(reserve(held, req, auth, now), { state: held, outcome: 'refused' });
 });
 
@@ -68,6 +73,8 @@ test('uncertainty retains the reservation until an explicit, correlated closure 
   const held = reserve(createFixture(100), request, grants, 1).state;
   assert.deepEqual(recordClosure(held, request, observer, observerGrants, 3, closure), deny(held));
   assert.deepEqual(recordClosure(unknown, request, observer, revokedObserverGrants, 3, closure), deny(unknown));
+  assert.deepEqual(recordClosure(unknown, request, observer,
+    observerGrants.map(grant => ({ ...grant, epoch: 2 })), 3, closure), deny(unknown));
   assert.deepEqual(recordClosure(unknown, request, { principal: request.principal },
     observerGrants, 3, closure), deny(unknown));
   const closed = recordClosure(unknown, request, observer, observerGrants, 3, closure);
@@ -91,7 +98,12 @@ test('a closure fences old fixture sender and epoch, not other epochs; unresolve
   const settled = reconcile(closed, request, observer, observerGrants, 4, evidence).state;
   assert.equal(settled.reserved, 40);
   assert.equal(settled.spent, 15);
-  assert.equal(reserve(settled, { ...request, key: 'three', amount: 1, epoch: 2 }, grants, 5).outcome, 'reserved');
+  const next = { ...request, key: 'three', amount: 1, epoch: 2 };
+  assert.deepEqual(reserve(settled, next, grants, 5), deny(settled));
+  assert.deepEqual(reserve(settled, { ...next, epoch: 1, sender: 'fixture:sender-b' }, grants, 5), deny(settled));
+  // A new grant set is explicitly fabricated for a different epoch, not derived from closure.
+  const nextGrants = grants.map(grant => ({ ...grant, epoch: next.epoch }));
+  assert.equal(reserve(settled, next, nextGrants, 5).outcome, 'reserved');
 });
 
 test('residual, pre-closure, ambiguous, stale or mismatched observations cannot settle; authority precedes idempotence', () => {
@@ -105,6 +117,8 @@ test('residual, pre-closure, ambiguous, stale or mismatched observations cannot 
     assert.deepEqual(reconcile(closed, request, observer, observerGrants, 4, bad), deny(closed));
   }
   assert.deepEqual(reconcile(closed, request, observer, revokedObserverGrants, 4, evidence), deny(closed));
+  assert.deepEqual(reconcile(closed, request, observer,
+    observerGrants.map(grant => ({ ...grant, sender: 'other' })), 4, evidence), deny(closed));
   assert.deepEqual(reconcile(closed, request, observer, grants, 4, evidence), deny(closed));
   assert.deepEqual(reconcile(closed, request, { principal: request.principal }, observerGrants, 4, evidence), deny(closed));
   assert.deepEqual(reconcile(closed, request, otherObserver, otherGrants, 4,
@@ -133,4 +147,17 @@ test('terminal absence after closure releases exactly once; a timeout alone neve
   assert.equal(settled.state.spent, 0);
   assert.deepEqual(reconcile(settled.state, request, observer, observerGrants, 5, absence), settled);
   assert.deepEqual(reconcile(settled.state, request, observer, observerGrants, 5, evidence), deny(settled.state));
+});
+
+test('authority for a different sender or generation is never inherited from a closed emitter', () => {
+  const unknown = makeUnknown();
+  const closed = recordClosure(unknown, request, observer, observerGrants, 3, closure).state;
+  const settled = reconcile(closed, request, observer, observerGrants, 4, evidence).state;
+  const next = { ...request, key: 'new-intent', amount: 1, sender: 'fixture:sender-b', epoch: 2 };
+  assert.deepEqual(reserve(settled, next, grants, 5), deny(settled));
+  const nextGrants = grants.map(grant => ({ ...grant, sender: next.sender, epoch: next.epoch }));
+  assert.deepEqual(reserve(settled, next, nextGrants.slice(0, 2), 5), deny(settled));
+  assert.deepEqual(reserve(settled, next, nextGrants.map((grant, i) => i === 1 ? grants[i] : grant), 5), deny(settled));
+  assert.deepEqual(reserve(settled, { ...request, key: 'new-intent', amount: 1 }, grants, 5), deny(settled));
+  assert.equal(reserve(settled, next, nextGrants, 5).outcome, 'reserved');
 });

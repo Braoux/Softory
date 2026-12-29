@@ -84,7 +84,7 @@ function runScenario(kind) {
   ]);
   const makeGrants = (actor, action) => allowed.get(actor) !== action ? [] :
     layers.map((layer, index) => ({ layer, principal: actor, action,
-      revoked: false, from: 0, until: 10,
+      revoked: false, from: 0, until: 10, sender: request.sender, epoch: request.epoch,
       scope: Object.fromEntries(layers.slice(0, index + 1).map(key => [key, request[key]])) }));
   const grants = makeGrants(principal, request.action);
   const reserved = reserve(budget, request, grants, 1);
