@@ -19,7 +19,7 @@ Interruption : portée, autorité, date, droits dérivés révoqués, opération
 Une action signalée comme non confinée reste un incident ouvert, jamais un arrêt réussi.
 La proposition ne doit pas être réutilisée pour des activations multiples hors mandat explicitement prévu.
 ## Limites
-La correspondance ci-dessus est par famille, pas une preuve exhaustive par exigence. Les garanties de concurrence, de contrôle indépendant et de confinement restent à démontrer par conception et tests. Adoption du modèle non présumée.
+La correspondance ci-dessus est un résumé par famille ; la [traçabilité individuelle](traceability.md) complète ce résumé avec les 50 exigences MVP, les 23 exigences cible différées et les validations humaines restantes. Cette correspondance n'est pas une preuve d'exécution. Les garanties de concurrence, de contrôle indépendant et de confinement restent à démontrer par conception et tests. Adoption du modèle non présumée.
 
 ## Contrôle documentaire après revue initiale
 
