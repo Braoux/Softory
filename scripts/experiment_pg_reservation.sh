@@ -774,7 +774,7 @@ BEGIN
     WHERE i.scope=c.scope AND i.actor=c.actor AND i.request_key=c.request_key;
   INSERT INTO storage_contract_fixture.local_outbox
     SELECT scope,actor,request_key,digest,declared_generation,emitter,units,state FROM contract_restore_input.outbox;
-END $;
+END $$;
 SQL
 
 # The old snapshot cannot release a hold or restore an active flag. The
@@ -784,7 +784,7 @@ if contract_restore --single-transaction -f "$run/contract-reconcile.sql" >"$run
   echo 'Restored stale authority unexpectedly accepted.' >&2
   exit 1
 fi
-grep -q 'ERROR:  fixture_restore_authority_stale_or_incomplete' "$run/contract-stale-reconcile.log"
+grep -q 'ERROR:  fixture_restore_authority_stale_or_incomplete' "$run/contract-stale-reconcile.log" || { cat "$run/contract-stale-reconcile.log" >&2; exit 1; }
 [[ "$(contract_restore -c "SELECT s.scope,s.generation,s.active,s.quarantined,s.reserved,i.state
   FROM storage_contract_fixture.scope_state s JOIN storage_contract_fixture.intent i USING(scope)
   WHERE s.scope IN ('project-j','project-k') ORDER BY s.scope")" \
@@ -794,7 +794,7 @@ if contract_restore --single-transaction -f "$run/contract-reconcile.sql" >"$run
   echo 'Missing current outbox unexpectedly accepted.' >&2
   exit 1
 fi
-grep -q 'ERROR:  fixture_restore_authority_stale_or_incomplete' "$run/contract-missing-outbox.log"
+grep -q 'ERROR:  fixture_restore_authority_stale_or_incomplete' "$run/contract-missing-outbox.log" || { cat "$run/contract-missing-outbox.log" >&2; exit 1; }
 [[ "$(contract_restore -c "SELECT count(*) FROM storage_contract_fixture.local_outbox WHERE scope IN ('project-j','project-k')")" == '0' ]]
 load_contract_authority "$run/contract-scope-current.csv" "$run/contract-intent-current.csv" "$run/contract-outbox-current.csv"
 contract_restore --single-transaction -f "$run/contract-reconcile.sql"
