@@ -55,7 +55,11 @@ test('resume requires a correlated closure proof and old sender stays refused', 
     { ...proof, oldSender: proof.newSender }, { ...proof, newSender: 'fixture:other' }]) {
     assert.deepEqual(resumeGate(stopped, bad, authorization), { state: stopped, outcome: 'refused' });
   }
-  const resumed = resumeGate(stopped, proof);
+  for (const bad of [undefined, { ...authorization, principal: proof.observer }, { ...authorization, epoch: 1 },
+    { ...authorization, sender: request.sender }]) {
+    assert.deepEqual(resumeGate(stopped, proof, bad), { state: stopped, outcome: 'refused' });
+  }
+  const resumed = resumeGate(stopped, proof, authorization);
   assert.equal(resumed.outcome, 'resumed');
   assert.equal(resumed.state.epoch, 2);
   assert.equal(resumed.state.sender, proof.newSender);
