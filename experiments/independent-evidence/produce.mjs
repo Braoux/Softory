@@ -1,12 +1,14 @@
 import { createHash } from 'node:crypto';
+import { checkedInvocation } from './context.mjs';
 
-if (process.argv.length !== 2) {
-  process.stderr.write('Fixture only; no arguments accepted.\n');
+const context = checkedInvocation('producer');
+if (!context) {
+  process.stderr.write('Fixture only; exact checkout context and command required.\n');
   process.exitCode = 2;
 } else {
   const change = 'status=ready\n';
   const evidence = {
-    schema: 'softory.fixture.evidence/v1',
+    schema: 'softory.fixture.evidence/v2', context,
     revision: 'fixture:r1',
     criteria: 'fixture:delivery/v1',
     producer: 'fixture:producer',

@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto';
+import { executionContext, sameExecutionContext } from './context.mjs';
 
 const MAX_BYTES = 4096;
 const keysAre = (value, wanted) => value !== null && typeof value === 'object' &&
   !Array.isArray(value) && Object.keys(value).sort().join(',') === wanted;
 
-export function verifyEvidence(evidence) {
-  if (!keysAre(evidence, 'change,checks,criteria,digest,producer,revision,schema')) return 'schema';
-  if (evidence.schema !== 'softory.fixture.evidence/v1' || evidence.producer !== 'fixture:producer') return 'schema';
+export function verifyEvidence(evidence, expectedContext) {
+  if (!keysAre(evidence, 'change,checks,context,criteria,digest,producer,revision,schema')) return 'schema';
+  if (evidence.schema !== 'softory.fixture.evidence/v2' || evidence.producer !== 'fixture:producer') return 'schema';
+  if (!sameExecutionContext(expectedContext, executionContext(expectedContext?.checkoutSha)) ||
+      !sameExecutionContext(evidence.context, expectedContext)) return 'execution-context';
   if (evidence.revision !== 'fixture:r1' || evidence.criteria !== 'fixture:delivery/v1') return 'baseline';
   if (typeof evidence.change !== 'string' || typeof evidence.digest !== 'string' ||
       evidence.digest !== createHash('sha256').update(evidence.change).digest('hex')) return 'digest';
@@ -23,7 +26,7 @@ export function verifyEvidence(evidence) {
   return null;
 }
 
-export async function verifyStdin(stdin) {
+export async function verifyStdin(stdin, expectedContext) {
   let total = 0;
   const chunks = [];
   for await (const chunk of stdin) {
@@ -37,5 +40,5 @@ export async function verifyStdin(stdin) {
   } catch {
     return 'json';
   }
-  return verifyEvidence(evidence);
+  return verifyEvidence(evidence, expectedContext);
 }

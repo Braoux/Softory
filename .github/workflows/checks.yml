@@ -22,8 +22,4 @@ jobs:
       - name: Preuves synthétiques, deux processus
         shell: bash
         run: |
-          set -o pipefail
-          dir=experiments/independent-evidence
-          node --permission --allow-fs-read="$dir" "$dir/produce.mjs" |
-            node --permission --allow-fs-read="$dir" "$dir/check.mjs"
-          node --permission --allow-fs-read="$dir" "$dir/verify.test.mjs"
+          bash experiments/independent-evidence/run.sh
