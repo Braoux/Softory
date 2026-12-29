@@ -6,7 +6,7 @@ from contextlib import contextmanager, closing
 from pathlib import Path
 
 from fixture import (run_provider, rpc, request, grant, Ledger, DIGEST,
-                     SCOPE, KEY, BOUND, ACTUAL, REFUSED, UNKNOWN)
+                     SCOPE, KEY, BOUND, ACTUAL, REFUSED, UNKNOWN, receipt)
 
 
 @contextmanager
@@ -52,7 +52,7 @@ class AckLossTests(unittest.TestCase):
     def check_terminal_roundtrip(self, mode, outcome, actual):
         with start(mode) as (socket_path, provider_db, client_db):
             ledger = Ledger(client_db)
-            self.assertEqual(ledger.send_once(socket_path), "unknown")
+            self.assertEqual(ledger.send_once(), "unknown")
             self.assert_hold(ledger)
             effect = [(KEY,DIGEST,ACTUAL)] if outcome == "applied" else []
             expected = ((1,1), effect, [(KEY,DIGEST,outcome,actual)])
@@ -60,10 +60,10 @@ class AckLossTests(unittest.TestCase):
             # Restart the *client object*, retaining its actual persisted DB;
             # it refuses to send again while the result is unknown.
             reopened = Ledger(client_db)
-            self.assertEqual(reopened.send_once(socket_path), "refused")
+            self.assertEqual(reopened.send_once(), "refused")
             self.assertEqual(provider_rows(provider_db), expected)
             self.assertEqual(rpc(socket_path, request("inspect", 1)), REFUSED)
-            self.assertEqual(reopened.stop(socket_path), "stopped")
+            self.assertEqual(reopened.stop(), "stopped")
             self.assert_hold(reopened, "suspended", 2)
             stopped = ((2,0), effect, [(KEY,DIGEST,outcome,actual)])
             self.assertEqual(provider_rows(provider_db), stopped)
@@ -82,7 +82,7 @@ class AckLossTests(unittest.TestCase):
             self.assertEqual(reopened.settle(observed, grant("inspect", 2)), "reconciled")
             self.assertEqual(reopened.state(), (2,"suspended",0,actual,"reconciled"))
             self.assertEqual(Ledger(client_db).settle(observed, grant("inspect", 2)), "reconciled")
-            self.assertEqual(reopened.send_once(socket_path), "refused")
+            self.assertEqual(reopened.send_once(), "refused")
             self.assertEqual(provider_rows(provider_db), stopped)
 
     def test_before_effect_close_has_explicit_terminal_absence_and_no_effect(self):
@@ -94,16 +94,19 @@ class AckLossTests(unittest.TestCase):
     def test_empty_provider_lookup_is_unknown_and_cannot_release_or_reissue(self):
         with start("no-terminal-record") as (socket_path, provider_db, client_db):
             ledger = Ledger(client_db)
-            self.assertEqual(ledger.send_once(socket_path), "unknown")
+            self.assertEqual(ledger.send_once(), "unknown")
             self.assert_hold(ledger)
             self.assertEqual(provider_rows(provider_db), ((1,1),[],[]))
-            self.assertEqual(ledger.send_once(socket_path), "refused")
-            self.assertEqual(ledger.stop(socket_path), "stopped")
+            self.assertEqual(ledger.send_once(), "refused")
+            self.assertEqual(ledger.stop(), "stopped")
             observed = rpc(socket_path, request("inspect", 2))
             self.assertEqual(observed, UNKNOWN)
             self.assertEqual(ledger.settle(observed, grant("inspect", 2)), "refused")
+            # Knowing the public correlation/digest cannot manufacture evidence.
+            self.assertEqual(ledger.settle(receipt("applied", ACTUAL, 2), grant("inspect", 2)), "refused")
+            self.assertEqual(ledger.settle(receipt("known-no-effect", 0, 2), grant("inspect", 2)), "refused")
             self.assert_hold(ledger, "suspended", 2)
-            self.assertEqual(ledger.send_once(socket_path), "refused")
+            self.assertEqual(ledger.send_once(), "refused")
             self.assertEqual(provider_rows(provider_db), ((2,0),[],[]))
 
 

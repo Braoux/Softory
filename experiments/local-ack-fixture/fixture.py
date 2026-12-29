@@ -4,6 +4,8 @@ import json
 import os
 import socket
 import sqlite3
+import stat
+from pathlib import Path
 from contextlib import contextmanager
 
 SCOPE = "fixture:ack-scope"
@@ -189,6 +191,8 @@ class Ledger:
 
     def __init__(self, path):
         self.path = path
+        # Fixed endpoint in the trusted disposable fixture directory, not supplied by a caller.
+        self.socket_path = str(Path(path).parent / "provider.sock")
         with open_db(path) as db:
             db.executescript("""
               CREATE TABLE IF NOT EXISTS mission (
@@ -206,7 +210,13 @@ class Ledger:
         with open_db(self.path) as db:
             return db.execute("SELECT generation,phase,reserved,spent,state FROM mission").fetchone()
 
-    def send_once(self, socket_path):
+    def _provider(self, message):
+        # No caller-selected endpoint or fallback. Refuse non-ordinary Unix sockets.
+        if not stat.S_ISSOCK(os.lstat(self.socket_path).st_mode):
+            raise OSError("fixture endpoint is not a Unix socket")
+        return rpc(self.socket_path, message)
+
+    def send_once(self):
         with open_db(self.path) as db:
             db.execute("BEGIN IMMEDIATE")
             changed = db.execute("""UPDATE mission SET reserved=?,state='unknown'
@@ -217,12 +227,12 @@ class Ledger:
             # Persist the uncertainty and full bound BEFORE any possible send.
             db.commit()
         # Even if this call raises/times out, the ledger remains unknown.
-        reply = rpc(socket_path, request("submit", 1))
+        reply = self._provider(request("submit", 1))
         if reply is not None:
             raise RuntimeError("expected lost local acknowledgement")
         return "unknown"
 
-    def stop(self, socket_path):
+    def stop(self):
         with open_db(self.path) as db:
             db.execute("BEGIN IMMEDIATE")
             changed = db.execute("""UPDATE mission SET phase='suspended'
@@ -231,7 +241,7 @@ class Ledger:
                 db.rollback()
                 return "refused"
             db.commit()
-        reply = rpc(socket_path, request("stop", 1))
+        reply = self._provider(request("stop", 1))
         if reply != {"status": "stopped", "generation": 2}:
             return "unknown"
         with open_db(self.path) as db:
@@ -245,7 +255,18 @@ class Ledger:
             return "refused"
         if any(type(evidence.get(field)) is not int for field in ("actual", "historical_generation", "observed_generation")) or evidence not in (receipt("applied", ACTUAL, 2), receipt("known-no-effect", 0, 2)):
             return "refused"
-        canonical = json.dumps(evidence, sort_keys=True, separators=(",", ":"))
+        # An exact-looking receipt and public digest are NOT authority. Read the
+        # current fixed provider independently, before the local settlement transaction.
+        # There is no network fallback or caller-provided endpoint.
+        if self.state()[:2] != (2, "suspended"):
+            return "refused"
+        try:
+            observed = self._provider(request("inspect", 2))
+        except (OSError, ValueError, UnicodeError):
+            return "refused"
+        if observed != evidence or any(type(observed.get(field)) is not int for field in ("actual", "historical_generation", "observed_generation")):
+            return "refused"
+        canonical = json.dumps(observed, sort_keys=True, separators=(",", ":"))
         with open_db(self.path) as db:
             db.execute("BEGIN IMMEDIATE")
             generation, phase, reserved, spent, state, old = db.execute(
