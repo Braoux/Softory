@@ -1,9 +1,12 @@
 import { verifyStdin } from './verify.mjs';
+import { checkedInvocation } from './context.mjs';
 
-const error = process.argv.length === 2 ? await verifyStdin(process.stdin) : 'arguments';
+const expected = checkedInvocation('verifier');
+const error = expected ? await verifyStdin(process.stdin, expected) : 'arguments';
 if (error) {
   process.stderr.write('Synthetic evidence rejected: ' + error + '\n');
   process.exitCode = 2;
 } else {
-  process.stdout.write('Synthetic evidence checks passed; no authenticity claim.\n');
+  process.stdout.write(JSON.stringify({ status: 'fixture-checks-passed', operational: false,
+    checkoutSha: expected.checkoutSha, node: expected.node, platform: expected.platform, arch: expected.arch }) + '\n');
 }

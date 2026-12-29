@@ -16,3 +16,10 @@ Ce journal décrit un chantier candidat, pas une autorisation d'exploitation. Gi
 - #10 / #13 (`ce6c600`) : socle Node local et CI sans clé ; fixture nominale déterministe et mode réel refusé. Deux tests locaux confirmés par relecture distincte ; exécution GitHub Actions `49913213241` du même commit réussie. Ne démontre pas l'isolation d'un exécuteur.
 - #11 : candidat en mémoire, couches d'autorité, réservations, déduplication et réconciliation d'un effet incertain sous autorité distincte de l'exécutant. Les transitions internes ne constituent pas une API exposable. Cinq tests locaux ; stockage transactionnel, clôture concurrente et exécution réelle non vérifiés.
 - La suite est priorisée dans #12 (parcours simulé), #14 (persistance et reprise), #15 (isolation et vérification), #16 (interfaces/mémoire), #17 (barrière finale). Dépôt réel et dépenses restent interdits sans leur mandat propre et preuves.
+
+## 29 décembre 2026 — #15 contexte de preuve versionné
+
+- Expérience locale #21, branche préflight #28 : dossier de preuve v2 corrèle le texte fictif à la révision réellement checkoutée, aux commandes producteur et vérificateur, à la version Node, à la plateforme et à l'architecture. Le harnais mesure Git sur checkout propre du répertoire et refuse un contexte incohérent ; le vérificateur recalcule les checks dans un processus distinct.
+- Contrôles candidats : quatre tests et pipe réel en CI, refus SHA/runtimes/commandes différents, champ supplémentaire, preuve altérée ou trop grande. Pas de signature, d'identité réelle, de protection d'artefact contre l'auteur, d'isolation positive, d'accès client ou d'activation revendiqués. Le préflight négatif existant reste inchangé.
+
+- Relecture indépendante de la tête initiale ead19dc : GO synthétique, réserve P2 sur les options Node héritées et le rafraîchissement optionnel de l'index Git. Correctif du harnais : refus NODE_OPTIONS/NODE_PATH, neutralisation des chemins/configurations Git d'environnement et GIT_OPTIONAL_LOCKS=0. Deux contre-épreuves de CI vérifient le refus des options héritées avant le pipe. Aucune modification du préflight natif existant.
