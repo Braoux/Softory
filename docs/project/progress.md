@@ -35,3 +35,7 @@ Ce journal décrit un chantier candidat, pas une autorisation d'exploitation. Gi
 ## 29 décembre 2026 — #15 inventaire d'une frontière différente
 
 - Nouveau job hébergé standard, aucune installation, aucun sudo, aucun changement de politique et aucun réessai de #54. Query du périphérique KVM/API uniquement, sans création de VM ; prérequis noyau/arch gVisor inventoriés sans runtime. Le résultat ne valide pas l'isolation. Comparaison documentaire sourcée, pas de qualification ni budget nouveau.
+
+## 29 décembre 2026 — préparation d'un environnement dédié (#15)
+
+- Décision candidate gVisor sur VM Linux dédiée et autorisée, à partir de #54/#62 et sources officielles : rootless runsc dépend de namespaces utilisateurs, pas de nouvelle tentative sur le poste refusé. Firecracker reste conditionné à un KVM effectivement autorisé. Protocole installation versionnée et canaris deux portées, sans installation effective ni demande de dépense/activation. 
