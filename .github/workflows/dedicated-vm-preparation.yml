@@ -1,0 +1,26 @@
+name: Dedicated VM preparation (mock only)
+on:
+  pull_request:
+    paths:
+      - "experiments/dedicated-vm/**"
+      - ".github/workflows/dedicated-vm-preparation.yml"
+permissions:
+  contents: read
+jobs:
+  powershell-mock:
+    runs-on: windows-2022
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with:
+          persist-credentials: false
+      - run: ./experiments/dedicated-vm/test-host-policy.ps1
+        shell: pwsh
+  bash-parse:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with:
+          persist-credentials: false
+      - run: bash -n experiments/dedicated-vm/guest/bootstrap.sh
