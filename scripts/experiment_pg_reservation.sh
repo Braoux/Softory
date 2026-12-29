@@ -934,3 +934,30 @@ SQL
   JOIN storage_contract_fixture.intent i ON i.scope=o.scope AND i.actor=o.actor AND i.request_key=o.request_key
   WHERE s.scope='project-l'")" == "f|t|0|0|$closure|reconciled|reconciled" ]]
 echo 'PostgreSQL 16 local outbox and sender fixture: atomic declaration retained through interruption/restore, old sender refused, exact trusted child terminated/reaped before synthetic closure, tampered marker refused; no transport.'
+
+# Test a deliberately contradictory marker created by privileged fixture setup:
+# a prepared row has an outbox declaration. Stop still closes the scope but
+# must not release that hold. The synthetic corruption is rolled back.
+[[ "$(sql softory_outbox_anomaly -c "SELECT storage_contract_fixture.prepare('project-m','actor-fixture','reserve-m',1,'req-one',repeat('a',64),40)")" == 'prepared' ]]
+sql softory_outbox_anomaly <<'SQL'
+BEGIN;
+SELECT scope FROM storage_contract_fixture.scope_state WHERE scope='project-m' FOR UPDATE;
+INSERT INTO storage_contract_fixture.local_outbox VALUES ('project-m','actor-fixture','req-one',repeat('a',64),1,'fixture-emitter',40,'declared');
+DO $$ BEGIN
+  IF storage_contract_fixture.stop_scope('project-m','owner-fixture','stop-m',1) <> 'stopped-anomaly' THEN
+    RAISE EXCEPTION 'fixture anomaly not reported';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM storage_contract_fixture.scope_state s JOIN storage_contract_fixture.intent i USING(scope)
+    JOIN storage_contract_fixture.local_outbox o USING(scope,actor,request_key)
+    WHERE s.scope='project-m' AND NOT s.active AND s.quarantined AND s.generation=2
+      AND s.reserved=40 AND i.state='prepared' AND o.state='declared') THEN
+    RAISE EXCEPTION 'fixture anomaly released a hold or left scope active';
+  END IF;
+END $$;
+ROLLBACK;
+SQL
+[[ "$(sql softory_outbox_anomaly -c "SELECT s.active,s.quarantined,s.reserved,i.state FROM storage_contract_fixture.scope_state s JOIN storage_contract_fixture.intent i USING(scope) WHERE s.scope='project-m'")" == 't|f|40|prepared' ]]
+[[ "$(sql softory_outbox_anomaly -c "SELECT count(*) FROM storage_contract_fixture.local_outbox WHERE scope='project-m'")" == '0' ]]
+[[ "$(sql softory_outbox_anomaly -c "SELECT storage_contract_fixture.stop_scope('project-m','owner-fixture','stop-m',1)")" == 'stopped' ]]
+[[ "$(sql softory_outbox_anomaly -c "SELECT reserved FROM storage_contract_fixture.scope_state WHERE scope='project-m'")" == '0' ]]
+echo 'PostgreSQL 16 contradictory-outbox fixture: stop closed scope, retained contradictory hold; synthetic corruption rolled back.'

@@ -204,6 +204,7 @@ CREATE FUNCTION storage_contract_fixture.stop_scope(
 DECLARE
   authority storage_contract_fixture.scope_state%ROWTYPE;
   released integer;
+  anomaly boolean;
 BEGIN
   IF p_scope IS NULL OR p_actor IS NULL OR p_grant IS NULL OR p_generation IS NULL THEN
     RETURN 'denied-input';
@@ -216,13 +217,20 @@ BEGIN
   ) THEN RETURN 'denied-authority'; END IF;
   -- Only intentions with no departure declaration can be released. Unknown
   -- retains its complete hold; there is no timeout/reconciliation shortcut.
+  SELECT EXISTS (SELECT 1 FROM storage_contract_fixture.intent i
+    JOIN storage_contract_fixture.local_outbox o USING(scope,actor,request_key)
+    WHERE i.scope=p_scope AND i.state='prepared') INTO anomaly;
   WITH refused AS (
-    UPDATE storage_contract_fixture.intent SET state='refused-before-departure'
-      WHERE scope=p_scope AND state='prepared' RETURNING units
+    UPDATE storage_contract_fixture.intent i SET state='refused-before-departure'
+      WHERE i.scope=p_scope AND i.state='prepared' AND NOT EXISTS (
+        SELECT 1 FROM storage_contract_fixture.local_outbox o
+        WHERE o.scope=i.scope AND o.actor=i.actor AND o.request_key=i.request_key
+      ) RETURNING i.units
   ) SELECT COALESCE(sum(units), 0)::integer INTO released FROM refused;
   UPDATE storage_contract_fixture.scope_state
     SET active=false, quarantined=true, generation=generation+1, reserved=reserved-released,
       closure_generation=NULL, closure_proof=NULL, closure_observer=NULL WHERE scope=p_scope;
+  IF anomaly THEN RETURN 'stopped-anomaly'; END IF;
   RETURN 'stopped';
 END $$;
 
@@ -466,3 +474,9 @@ INSERT INTO storage_contract_fixture.grant_state VALUES
   ('reserve-l', 'project-l', 'actor-fixture', 'fixture.reserve', 1, true),
   ('depart-l', 'project-l', 'actor-fixture', 'fixture.departure', 1, true),
   ('stop-l', 'project-l', 'owner-fixture', 'fixture.stop', 1, true);
+
+-- Privileged test-only contradictory marker fixture. No operational authority.
+INSERT INTO storage_contract_fixture.scope_state (scope, generation, cap) VALUES ('project-m', 1, 100);
+INSERT INTO storage_contract_fixture.grant_state VALUES
+  ('reserve-m','project-m','actor-fixture','fixture.reserve',1,true),
+  ('stop-m','project-m','owner-fixture','fixture.stop',1,true);
