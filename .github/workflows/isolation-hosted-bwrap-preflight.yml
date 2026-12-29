@@ -1,0 +1,70 @@
+name: Disposable Ubuntu 24.04 isolation preflight with distro Bubblewrap
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/isolation-hosted-bwrap-preflight.yml"
+permissions:
+  contents: read
+jobs:
+  hosted-preflight:
+    if: github.repository == 'Braoux/Softory' && github.actor == 'Braoux' && github.event.pull_request.head.repo.full_name == 'Braoux/Softory' && github.event.pull_request.head.ref == 'experiment/15-hosted-bwrap-standard' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with:
+          persist-credentials: false
+      - name: Confirm standard disposable runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${RUNNER_ENVIRONMENT:-}" != github-hosted || "${RUNNER_OS:-}" != Linux || $EUID -eq 0 ]]; then
+            echo 'status=unsupported-runner'
+            exit 2
+          fi
+          . /etc/os-release
+          if [[ "${ID:-}" != ubuntu || "${VERSION_ID:-}" != 24.04 ]]; then
+            echo 'status=unsupported-distribution'
+            exit 2
+          fi
+          echo 'runner=github-hosted ubuntu=24.04 ordinary-user=true'
+      - name: Install only signed distro Bubblewrap
+        shell: bash
+        run: |
+          set -euo pipefail
+          # System package installation on this disposable hosted runner only.
+          # No alternative repositories, namespace/policy changes or privileged execution.
+          if ! sudo -n apt-get update -qq || ! sudo -n apt-get install -y --no-install-recommends bubblewrap/noble; then
+            echo 'status=installer-unavailable evidence=not-demonstrated'
+            exit 2
+          fi
+          apt-cache policy bubblewrap
+          version=$(dpkg-query -W -f='${Version}' bubblewrap)
+          if [[ -z "$version" ]]; then
+            echo 'status=package-version-unavailable evidence=not-demonstrated'
+            exit 2
+          fi
+          printf 'distro-bubblewrap-version=%s\n' "$version"
+          binary=$(command -v bwrap)
+          if [[ -u "$binary" || -g "$binary" ]]; then
+            echo 'status=privileged-bubblewrap-refused evidence=not-demonstrated'
+            exit 2
+          fi
+          bwrap --version
+      - name: One original preflight as ordinary user (no retry or fallback)
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n experiments/isolation-preflight/linux.sh
+          set +e
+          result=$(bash experiments/isolation-preflight/linux.sh)
+          code=$?
+          set -e
+          printf '%s\n' "$result"
+          printf 'preflight-exit=%s\n' "$code"
+          if [[ "$code" == 0 && "$result" == 'status=preflight-passed network-namespace=created inside=readable outside=denied' ]]; then
+            echo 'evidence=limited-synthetic-preflight-only'
+          else
+            echo 'evidence=not-demonstrated; do not retry or relax policy'
+            exit 1
+          fi
