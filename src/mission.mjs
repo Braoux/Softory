@@ -214,3 +214,110 @@ export function reconcile(state, request, observer, grants, now, evidence) {
     outcome: 'reconciled',
   };
 }
+
+/** A synthetic owner stop must match the current administrative snapshot; no resume operation exists. */
+export function stopMissionFixture(state, command, permit, now) {
+  const contract = state?.contract;
+  if (!validContract(contract) || state.phase !== 'active' || !positive(state.stateVersion) ||
+      state.stateVersion >= Number.MAX_SAFE_INTEGER || !Number.isSafeInteger(now) || now < 0 ||
+      !command || !permit || command.kind !== 'fixture:stop-mission' || permit.action !== command.kind ||
+      command.principal !== contract.authority || permit.principal !== command.principal ||
+      permit.revoked !== false || !Number.isSafeInteger(permit.from) || !Number.isSafeInteger(permit.until) ||
+      permit.from > now || now >= permit.until ||
+      ![command, permit].every(value => sameScope(value.scope, contract.scope) &&
+        value.contractVersion === contract.version && value.contractDigest === fixtureContractDigest(contract) &&
+        value.stateVersion === state.stateVersion && sameVersions(value.policyVersions, contract.policyVersions))) return refusal(state);
+  if (!validMissionSnapshot(state)) return refusal(state);
+  const entries = new Map(state.entries);
+  let released = 0;
+  for (const [key, entry] of entries) {
+    if (now < Math.max(entry.reservedAt, entry.departedAt ?? 0, entry.closure?.at ?? 0,
+      entry.observedAt ?? 0, entry.cancelledAt ?? 0)) return refusal(state);
+    // Sender declaration is ordered before any possible handoff in this local model.
+    if (entry.status !== 'reserved') continue;
+    if (now < entry.reservedAt) return refusal(state);
+    released += entry.amount;
+    entries.set(key, { ...entry, status: 'cancelled-before-departure', cancelledAt: now });
+  }
+  return { state: { ...state, entries, phase: 'suspended', stateVersion: state.stateVersion + 1,
+    reserved: state.reserved - released }, outcome: 'stopped' };
+}
+
+const nonnegative = value => Number.isSafeInteger(value) && value >= 0;
+const noLaterVersions = (older, newer) => validVersions(older) && validVersions(newer) &&
+  LAYERS.every(layer => older[layer] <= newer[layer]);
+
+function validMissionSnapshot(state) {
+  if (!state || !validContract(state.contract) || !PHASES.includes(state.phase) || !positive(state.stateVersion) ||
+      !nonnegative(state.limit) || state.contract.cap > state.limit || !nonnegative(state.reserved) ||
+      !nonnegative(state.spent) || !(state.entries instanceof Map) || !(state.closedSenders instanceof Set) ||
+      (state.phase === 'proposed' && state.entries.size !== 0)) return false;
+  let reserved = 0, spent = 0;
+  for (const [key, entry] of state.entries) {
+    let identity;
+    try { identity = JSON.parse(key); } catch { return false; }
+    if (!Array.isArray(identity) || identity.length !== 5 || !identity.every(validText) || key !== JSON.stringify(identity) ||
+        !LAYERS.every((layer, index) => identity[index + 1] === state.contract.scope[layer]) ||
+        !entry || !positive(entry.amount) || !validText(entry.digest) || !validText(entry.revision) ||
+        !validText(entry.sender) || !positive(entry.epoch) || !positive(entry.contractVersion) ||
+        entry.contractVersion > state.contract.version || !positive(entry.stateVersion) ||
+        entry.stateVersion > state.stateVersion || !validText(entry.contractDigest) ||
+        !noLaterVersions(entry.policyVersions, state.contract.policyVersions) || !nonnegative(entry.reservedAt)) return false;
+    const departed = ['unknown', 'reconciled'].includes(entry.status);
+    if (departed ? !nonnegative(entry.departedAt) || entry.departedAt < entry.reservedAt : entry.departedAt !== undefined) return false;
+    if (entry.closure && (!departed || !validText(entry.closure.id) || !validText(entry.closure.observer) ||
+        entry.closure.observer === identity[0] || entry.closure.observer === entry.sender ||
+        !nonnegative(entry.closure.at) || entry.closure.at <= entry.departedAt ||
+        !state.closedSenders.has(senderKey(entry)))) return false;
+    if (entry.status !== 'reconciled' && ['actual', 'result', 'observedAt'].some(field => entry[field] !== undefined)) return false;
+    if (entry.status !== 'cancelled-before-departure' && entry.cancelledAt !== undefined) return false;
+    if (entry.status === 'reserved' || entry.status === 'unknown') reserved += entry.amount;
+    else if (entry.status === 'cancelled-before-departure') {
+      if (!nonnegative(entry.cancelledAt) || entry.cancelledAt < entry.reservedAt) return false;
+    } else if (entry.status === 'reconciled') {
+      if (!entry.closure || !nonnegative(entry.observedAt) || entry.observedAt <= entry.closure.at ||
+          !nonnegative(entry.actual) || entry.actual > entry.amount ||
+          !['applied', 'known-no-effect'].includes(entry.result) || (entry.result === 'known-no-effect' && entry.actual !== 0)) return false;
+      spent += entry.actual;
+    } else return false;
+    if (!nonnegative(reserved) || !nonnegative(spent) || reserved + spent > state.limit) return false;
+  }
+  return reserved === state.reserved && spent === state.spent;
+}
+
+function sameOrigin(older, newer) {
+  return ['amount', 'digest', 'revision', 'sender', 'epoch', 'contractVersion', 'contractDigest', 'stateVersion', 'reservedAt']
+    .every(key => older[key] === newer[key]) && sameVersions(older.policyVersions, newer.policyVersions);
+}
+
+function preservedIntent(older, newer) {
+  if (!newer || !sameOrigin(older, newer)) return false;
+  if (older.status === 'reserved') return ['reserved', 'unknown', 'reconciled', 'cancelled-before-departure'].includes(newer.status);
+  if (older.status === 'cancelled-before-departure') return newer.status === older.status && newer.cancelledAt === older.cancelledAt;
+  if (older.departedAt !== newer.departedAt ||
+      (older.closure && (!newer.closure || ['id', 'at', 'observer'].some(key => newer.closure[key] !== older.closure[key])))) return false;
+  if (older.status === 'unknown') return ['unknown', 'reconciled'].includes(newer.status);
+  return older.status === 'reconciled' && newer.status === older.status &&
+    ['actual', 'result', 'observedAt'].every(key => older[key] === newer[key]);
+}
+
+/** Recover a synthetic ledger from the trusted current source, not a proof of durable freshness. */
+export function restoreMissionFixture(saved, current) {
+  if (!validMissionSnapshot(saved) || !validMissionSnapshot(current) ||
+      saved.limit !== current.limit || !sameScope(saved.contract.scope, current.contract.scope) ||
+      current.stateVersion < saved.stateVersion || current.stateVersion >= Number.MAX_SAFE_INTEGER ||
+      current.contract.version < saved.contract.version ||
+      !noLaterVersions(saved.contract.policyVersions, current.contract.policyVersions) ||
+      (saved.contract.version === current.contract.version &&
+        fixtureContractDigest(saved.contract) !== fixtureContractDigest(current.contract)) ||
+      [...saved.entries].some(([key, entry]) => !preservedIntent(entry, current.entries.get(key))) ||
+      [...saved.closedSenders].some(key => !current.closedSenders.has(key))) return null;
+  const entries = new Map([...current.entries].map(([key, entry]) => [key, {
+    ...entry, policyVersions: Object.freeze({ ...entry.policyVersions }),
+    ...(entry.closure ? { closure: { ...entry.closure } } : {}),
+  }]));
+  const contract = createFixture(current.limit, current.contract, 'suspended', current.stateVersion + 1).contract;
+  // Retain every cost/reservation/closure of the current source; do not resurrect old grants or replay actions.
+  return { ...current, contract, phase: 'suspended', stateVersion: current.stateVersion + 1,
+    entries, closedSenders: new Set(current.closedSenders) };
+}
