@@ -6,6 +6,7 @@ CREATE TABLE storage_contract_fixture.scope_state (
   scope text PRIMARY KEY,
   generation integer NOT NULL CHECK (generation > 0),
   cap integer NOT NULL CHECK (cap > 0),
+  active boolean NOT NULL DEFAULT true,
   reserved integer NOT NULL DEFAULT 0 CHECK (reserved BETWEEN 0 AND cap)
 );
 CREATE TABLE storage_contract_fixture.grant_state (
@@ -23,7 +24,7 @@ CREATE TABLE storage_contract_fixture.intent (
   digest text NOT NULL,
   units integer NOT NULL CHECK (units > 0),
   prepared_generation integer NOT NULL,
-  state text NOT NULL CHECK (state IN ('prepared', 'unknown')),
+  state text NOT NULL CHECK (state IN ('prepared', 'unknown', 'refused-before-departure')),
   PRIMARY KEY (scope, actor, request_key)
 );
 -- The capability/command type is fixed by this entry point. Production must
@@ -46,7 +47,7 @@ BEGIN
 
   SELECT * INTO authority FROM storage_contract_fixture.scope_state
     WHERE scope = p_scope FOR UPDATE;
-  IF NOT FOUND OR authority.generation <> p_generation OR NOT EXISTS (
+  IF NOT FOUND OR NOT authority.active OR authority.generation <> p_generation OR NOT EXISTS (
     SELECT 1 FROM storage_contract_fixture.grant_state
     WHERE grant_id = p_grant AND scope = p_scope AND actor = p_actor
       AND capability = 'fixture.reserve' AND generation = authority.generation AND active
@@ -129,5 +130,88 @@ BEGIN
      OR storage_contract_fixture.prepare('project-a','actor-fixture','grant-a',5,'req',digest_a,60) <> 'denied-authority'
      OR (SELECT reserved FROM storage_contract_fixture.scope_state WHERE scope='project-a') <> 60 THEN
     RAISE EXCEPTION 'fixture revocation disclosed a receipt or released a hold';
+  END IF;
+END $$;
+
+-- Convergence experiment: reserve, declare and stop acquire the SAME scope lock.
+-- This is a durable marker of uncertainty only. Actual transport and fencing
+-- remain absent; no claim that an external effect did or did not happen.
+CREATE FUNCTION storage_contract_fixture.declare_departure(
+  p_scope text, p_actor text, p_grant text, p_generation integer,
+  p_request_key text, p_digest text
+) RETURNS text LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+DECLARE
+  authority storage_contract_fixture.scope_state%ROWTYPE;
+BEGIN
+  IF p_scope IS NULL OR p_actor IS NULL OR p_grant IS NULL OR p_generation IS NULL
+     OR p_request_key IS NULL OR p_request_key !~ '^[a-z0-9-]{1,48}$'
+     OR p_digest IS NULL OR p_digest !~ '^[0-9a-f]{64}$' THEN
+    RETURN 'denied-input';
+  END IF;
+  SELECT * INTO authority FROM storage_contract_fixture.scope_state WHERE scope=p_scope FOR UPDATE;
+  IF NOT FOUND OR NOT authority.active OR authority.generation <> p_generation OR NOT EXISTS (
+    SELECT 1 FROM storage_contract_fixture.grant_state
+    WHERE grant_id=p_grant AND scope=p_scope AND actor=p_actor
+      AND capability='fixture.departure' AND generation=authority.generation AND active
+  ) THEN RETURN 'denied-authority'; END IF;
+  UPDATE storage_contract_fixture.intent SET state='unknown'
+    WHERE scope=p_scope AND actor=p_actor AND request_key=p_request_key AND digest=p_digest
+      AND prepared_generation=authority.generation AND state='prepared';
+  IF NOT FOUND THEN RETURN 'denied-intent'; END IF;
+  RETURN 'unknown';
+END $$;
+
+CREATE FUNCTION storage_contract_fixture.stop_scope(
+  p_scope text, p_actor text, p_grant text, p_generation integer
+) RETURNS text LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+DECLARE
+  authority storage_contract_fixture.scope_state%ROWTYPE;
+  released integer;
+BEGIN
+  IF p_scope IS NULL OR p_actor IS NULL OR p_grant IS NULL OR p_generation IS NULL THEN
+    RETURN 'denied-input';
+  END IF;
+  SELECT * INTO authority FROM storage_contract_fixture.scope_state WHERE scope=p_scope FOR UPDATE;
+  IF NOT FOUND OR NOT authority.active OR authority.generation <> p_generation OR NOT EXISTS (
+    SELECT 1 FROM storage_contract_fixture.grant_state
+    WHERE grant_id=p_grant AND scope=p_scope AND actor=p_actor
+      AND capability='fixture.stop' AND generation=authority.generation AND active
+  ) THEN RETURN 'denied-authority'; END IF;
+  -- Only intentions with no departure declaration can be released. Unknown
+  -- retains its complete hold; there is no timeout/reconciliation shortcut.
+  WITH refused AS (
+    UPDATE storage_contract_fixture.intent SET state='refused-before-departure'
+      WHERE scope=p_scope AND state='prepared' RETURNING units
+  ) SELECT COALESCE(sum(units), 0)::integer INTO released FROM refused;
+  UPDATE storage_contract_fixture.scope_state
+    SET active=false, generation=generation+1, reserved=reserved-released WHERE scope=p_scope;
+  RETURN 'stopped';
+END $$;
+
+INSERT INTO storage_contract_fixture.scope_state (scope, generation, cap) VALUES
+  ('project-c', 1, 100), ('project-d', 1, 100);
+INSERT INTO storage_contract_fixture.grant_state VALUES
+  ('reserve-c', 'project-c', 'actor-fixture', 'fixture.reserve', 1, true),
+  ('depart-c', 'project-c', 'actor-fixture', 'fixture.departure', 1, true),
+  ('stop-c', 'project-c', 'owner-fixture', 'fixture.stop', 1, true),
+  ('reserve-d', 'project-d', 'actor-fixture', 'fixture.reserve', 1, true),
+  ('depart-d', 'project-d', 'actor-fixture', 'fixture.departure', 1, true),
+  ('stop-d', 'project-d', 'owner-fixture', 'fixture.stop', 1, true);
+
+DO $$
+BEGIN
+  IF storage_contract_fixture.prepare('project-c','actor-fixture','reserve-c',1,'req-one',repeat('c',64),40) <> 'prepared'
+     OR storage_contract_fixture.prepare('project-d','actor-fixture','reserve-d',1,'req-one',repeat('d',64),40) <> 'prepared'
+     OR storage_contract_fixture.prepare('project-c','actor-fixture','reserve-c',1,'req-two',repeat('c',64),20) <> 'prepared'
+     OR storage_contract_fixture.prepare('project-d','actor-fixture','reserve-d',1,'req-two',repeat('d',64),20) <> 'prepared' THEN
+    RAISE EXCEPTION 'fixture convergence setup failed';
+  END IF;
+
+  IF storage_contract_fixture.declare_departure('project-d','actor-fixture','reserve-d',1,'req-one',repeat('d',64)) <> 'denied-authority'
+     OR storage_contract_fixture.declare_departure('project-d','actor-fixture','depart-c',1,'req-one',repeat('d',64)) <> 'denied-authority'
+     OR storage_contract_fixture.declare_departure('project-d','actor-fixture','depart-d',1,'req-one',repeat('c',64)) <> 'denied-intent'
+     OR storage_contract_fixture.stop_scope('project-d','actor-fixture','stop-d',1) <> 'denied-authority'
+     OR storage_contract_fixture.stop_scope('project-d','owner-fixture','stop-d',0) <> 'denied-authority' THEN
+    RAISE EXCEPTION 'fixture convergence authority or correlation failed';
   END IF;
 END $$;

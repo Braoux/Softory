@@ -356,3 +356,29 @@ sql softory_prepare_contract --single-transaction \
   FROM storage_contract_fixture.scope_state s JOIN storage_contract_fixture.intent i USING(scope)
   WHERE s.scope='project-a' AND i.request_key='req'")" == '60|unknown|4' ]]
 echo 'PostgreSQL 16 scoped contract fixture: authoritative typed grants, one scoped intent, and an unknown outcome retaining its hold.'
+
+# Test both orderings against the actual scoped admission contract above rather
+# than a parallel table. The two connections demonstrably overlap at the row lock.
+ordered_fixture "SELECT storage_contract_fixture.stop_scope('project-c','owner-fixture','stop-c',1);" \
+  "SELECT storage_contract_fixture.declare_departure('project-c','actor-fixture','depart-c',1,'req-one',repeat('c',64));" 840017
+grep -qx 'stopped' "$run/first-840017.log"
+grep -qx 'denied-authority' "$run/second-840017.log"
+ordered_fixture "SELECT storage_contract_fixture.declare_departure('project-d','actor-fixture','depart-d',1,'req-one',repeat('d',64));" \
+  "SELECT storage_contract_fixture.stop_scope('project-d','owner-fixture','stop-d',1);" 840018
+grep -qx 'unknown' "$run/first-840018.log"
+grep -qx 'stopped' "$run/second-840018.log"
+
+# Confirm from a fresh connection after both overlapping sessions committed:
+# C releases both undeclared holds; D retains the one declared hold only.
+[[ "$(sql softory_convergence_verify -c "SELECT s.scope,s.generation,s.active,s.reserved,i.request_key,i.state
+  FROM storage_contract_fixture.scope_state s JOIN storage_contract_fixture.intent i USING(scope)
+  WHERE s.scope IN ('project-c','project-d') ORDER BY s.scope,i.request_key")" \
+  == $'project-c|2|f|0|req-one|refused-before-departure\nproject-c|2|f|0|req-two|refused-before-departure\nproject-d|2|f|40|req-one|unknown\nproject-d|2|f|40|req-two|refused-before-departure' ]]
+
+# Neither the previous generation nor a forged current generation is enough
+# after stop. The fixture has deliberately no restoration/resume entry point.
+[[ "$(sql softory_convergence_verify -c "SELECT storage_contract_fixture.prepare('project-d','actor-fixture','reserve-d',1,'req-one',repeat('d',64),40)")" == 'denied-authority' ]]
+[[ "$(sql softory_convergence_verify -c "SELECT storage_contract_fixture.declare_departure('project-d','actor-fixture','depart-d',2,'req-one',repeat('d',64))")" == 'denied-authority' ]]
+[[ "$(sql softory_convergence_verify -c "SELECT storage_contract_fixture.stop_scope('project-d','owner-fixture','stop-d',1)")" == 'denied-authority' ]]
+[[ "$(sql softory_convergence_verify -c "SELECT reserved FROM storage_contract_fixture.scope_state WHERE scope='project-d'")" == '40' ]]
+echo 'PostgreSQL 16 convergence fixture: shared admission/stop/declaration lock; cancelled reservations released, unknown retained.'
