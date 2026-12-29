@@ -43,3 +43,8 @@ Ce journal décrit un chantier candidat, pas une autorisation d'exploitation. Gi
 
 - Ajout d'un profil local fixe qui rend `status.txt` non observé à la révision `fixture:r1`. Le diagnostic distingue information manquante et absence prouvée, l'empreinte inclut les observations et les lacunes ; la préparation refuse un snapshot incomplet ou modifié même si son statut est falsifié.
 - Le scénario CLI `--scenario incomplete-discovery` s'arrête avant consentement et engagement : zéro réserve, consommation, reçu et effet externe. Les deux tests nouveaux doivent être exécutés en CI sur checkout propre, avec la suite existante et le contrôle de matrice. Aucune découverte de dépôt réel, authentification, preuve SHA Git, preuve de restauration ou cloisonnement inter-projet n'est revendiquée.
+
+## 29 décembre 2026 — #11 enveloppes sœurs et conservation comptable
+
+- Fixture comptable pure, distincte de l'autorité et du transport : enveloppe racine 100, deux enfants fixes 40/60, réservation dans le plafond de chaque enfant, règlement terminal simulé 15 dans 40 sans double imputation au parent ; fermeture de l'enfant libère 25 seulement. L'autre enfant incertain garde 60 ; aucun règlement résiduel, preuve dupliquée inter-intention ou réouverture d'enfant n'est admis.
+- Deux tests nouveaux prévus en CI : conservation et refus de sur-allocation, idempotence, 100/40/15, clôture et absence d'effet simulée de l'autre enfant. Le posting est une écriture synthétique supposée issue d'une couche de réconciliation distincte, non une attestation véritable de finalité ou de clôture. Pas d'autorisation, concurrence persistée, récursion, émission, activation ni intégration au scénario principal revendiquées ; les tests et la relecture restent à vérifier.
