@@ -7,8 +7,10 @@ La préparation séparée (bootstrap candidat distinct) doit fournir un marqueur
 Après préparation, et **seulement sur demande explicite** :
 
 ```sh
-python3 -I -B /home/ubuntu/softory-vm-qualification/qualify.py
+python3 -I -B /opt/softory-dedicated-vm-v1/kit/qualify.py
 ```
+
+Le bootstrap doit également installer les trois fichiers source revus et vérifiés par le transfert sous `/opt/softory-dedicated-vm-v1/kit`, répertoire root:root et sources régulières root:root mode 0444 ; aucun remplacement arbitraire ultérieur. **Une seule personne/processus de contrôle de confiance, aucun utilisateur non fiable dans la VM** : cette expérience ne qualifie pas un hôte hostile ni un autre processus du même UID. La spec OCI est relue octet pour octet immédiatement avant chaque invocation privilégiée ; le contrôleur ne prétend pas disposer d'un verrou TOCTOU face à un acteur hôte hostile.
 
 Le contrôleur refuse l'utilisateur root, hôte nu, conteneur, WSL et virtualisation non reconnue (Microsoft Hyper-V, QEMU ou KVM), exige marqueur et archive exacts avant extraction. Il compare le runtime installé root-owned à une nouvelle extraction bornée par le même outil historique, ne transmet jamais une binaire modifiable à sudo. Vérifie la version et les trois drapeaux effectifs, commande OCI d'administration via `sudo -n` sur la VM dédiée seulement. Le processus probe tourne sous UID/GID 65534 dans la sandbox, jamais via sudo seul. Le stdout/stderr du runtime va dans **une pipe collectée par le contrôleur utilisateur**, mémoire bornée 64 KiB, aucune sortie de log ordinaire donnée au runtime, ni sudo grep/cat, chmod/chown de log, changement de politique. Les sorties brutes/chemins/PIDs/ports ne sont jamais publiés. Le contrôleur a besoin d'une fin de pipe et des états runtime exacts, pas d'un message unique de réussite.
 

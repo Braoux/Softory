@@ -65,3 +65,5 @@ CI dédiée [52568787988](https://github.com/Braoux/Softory/actions/runs/5256878
 ## 29/12 — qualification proposée en VM dédiée (#15, candidat)
 
 Kit invité séparé `experiments/dedicated-vm/guest/` : gate Ubuntu24.04/x86_64/virtualisation reconnue, marqueur et runtime root-owned épinglés, comparaison après extraction, profil OCI inchangé, pipe collectée et bornée au lieu de fichier donné au runtime ; deux fixtures et contrôles de clôture limités. Aucun lancement VM ou charge native, aucun mécanisme de production, politique modifiée, réarmement #70/#71 ni accès personnel. Tests de contrat hors VM à constater en CI. Les effets et limites de #71/#72 sont conservés sans changement.
+
+Correction de revue avant remise : sources transférées vérifiées puis installées root-owned sous kit/ (commande explicite depuis /opt), relecture exacte du config OCI juste avant chaque appel d'administration, environnement de contrôle unique et de confiance, aucun hôte hostile qualifié ; toute erreur de nettoyage ou coupure indéterminée refuse et exige la mise en quarantaine/disposition de la VM sans relance/contournement.

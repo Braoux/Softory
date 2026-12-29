@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -65,6 +66,21 @@ class QualificationContract(unittest.TestCase):
             child.process.stdout.close()
         with self.assertRaises(q.Refused):
             q.run([sys.executable,"-I","-c","print('x'*70000)"],seconds=3)
+
+    def test_config_immediate_reread(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle=Path(tmp); config=bundle/"config.json"
+            expected=q.specification("a","/tmp/fixture/host-canary",1234,100,0)
+            config.write_text(json.dumps(expected,sort_keys=True));config.chmod(0o600)
+            q.verify_bundle_config(bundle,expected)
+            config.write_text(json.dumps(dict(expected,root={"path":"rootfs","readonly":False}),sort_keys=True))
+            with self.assertRaises(q.Refused):
+                q.verify_bundle_config(bundle,expected)
+            config.unlink()
+            target=bundle/"other";target.write_text(json.dumps(expected,sort_keys=True));target.chmod(0o600)
+            config.symlink_to(target)
+            with self.assertRaises(q.Refused):
+                q.verify_bundle_config(bundle,expected)
 
     def test_pin(self):
         self.assertEqual(q.ARCHIVE_SIZE,65941532)

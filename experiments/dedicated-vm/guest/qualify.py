@@ -20,6 +20,7 @@ MARKER_BYTES = b"SOFTORY_DEDICATED_DISPOSABLE_VM_V1\n"
 BASE = Path("/opt/softory-dedicated-vm-v1")
 ARCHIVE = BASE / "gvisor-x86_64.tar.zstd"
 RUNTIME = BASE / "runtime"
+KIT = BASE / "kit"
 RELEASE = "release-20261229.0"
 ARCHIVE_SIZE = 65941532
 ARCHIVE_SHA = "f743ce42a8bc2f7de860969e67577c22bf21dcc0d1235cc5fbbbde683971323a"
@@ -95,8 +96,11 @@ def run(args, seconds=10, allowed=(0,), stdin=subprocess.DEVNULL):
         return rc, data
     finally:
         if out.process.poll() is None:
-            out.process.kill()
-            out.process.wait(timeout=3)
+            try:
+                out.process.kill()
+                out.process.wait(timeout=3)
+            except (OSError, subprocess.SubprocessError) as error:
+                raise Refused("command-cleanup-unconfirmed-dispose-vm") from error
         out.process.stdout.close()
 
 def vm_eligible(kind, container_rc, kernel, machine, uid, version):
@@ -108,12 +112,16 @@ def check_gate():
     # A virtualization claim alone is not consent for an arbitrary machine.
     # This gate requires the independently provisioned disposable VM marker.
     require(sys.platform == "linux" and os.geteuid() != 0, "guest-platform-refused")
-    for path in (Path("/etc"), Path("/opt"), BASE, RUNTIME):
+    for path in (Path("/etc"), Path("/opt"), BASE, RUNTIME, KIT):
         safe_root(path, directory=True)
+    require(HERE == KIT, "reviewed-kit-location-refused")
+    for name in ("qualify.py", "probe.c", "extract.py"):
+        safe_root(KIT / name, exact_mode=0o444)
     safe_root(MARKER, exact_mode=0o444)
     require(MARKER.read_bytes() == MARKER_BYTES, "preparation-marker-refused")
     _, kind = run(["/usr/bin/systemd-detect-virt", "--vm"])
-    container_rc, _ = run(["/usr/bin/systemd-detect-virt", "--container"], allowed=(0, 1))
+    container_rc, container = run(["/usr/bin/systemd-detect-virt", "--container"], allowed=(0, 1))
+    require(container.strip() == b"none", "container-gate-refused")
     release = platform.freedesktop_os_release()
     require(vm_eligible(kind.decode("ascii").strip(), container_rc, platform.release(),
                         platform.machine(), os.geteuid(),
@@ -196,6 +204,17 @@ def create_bundle(scratch, label, peer, canary, port):
     spec = specification(label, canary, port, os.getpid(), peer)
     (bundle / "config.json").write_text(json.dumps(spec, sort_keys=True), encoding="utf-8")
     return bundle, spec
+
+def verify_bundle_config(bundle, expected):
+    # The disposable guest has one trusted controller and no untrusted
+    # guest users. This is a final integrity re-read, not a TOCTOU fence
+    # against a hostile host/root or another process with the same UID.
+    config = bundle / "config.json"
+    info = config.lstat()
+    require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
+            and stat.S_IMODE(info.st_mode) == 0o600
+            and config.read_bytes() == json.dumps(expected, sort_keys=True).encode(),
+            "oci-config-difference")
 
 class Listener:
     def __init__(self):
@@ -287,6 +306,7 @@ def qualify():
         for label in ("a", "b"):
             bundle, spec = create_bundle(scratch, label, previous, canary, listener.port)
             ident = "softory-vm-" + label
+            verify_bundle_config(bundle, spec)
             capture = spawn([*ctl, "run", "--bundle", str(bundle), ident])
             jobs.append((label, ident, capture, bundle, spec))
             deadline = time.monotonic() + 15
@@ -346,10 +366,10 @@ def qualify():
                     except (Refused, OSError, subprocess.SubprocessError):
                         cleanup_ok = False
             if capture.process.poll() is None:
-                capture.process.kill()
                 try:
+                    capture.process.kill()
                     capture.process.wait(timeout=3)
-                except subprocess.TimeoutExpired:
+                except (OSError, subprocess.SubprocessError):
                     cleanup_ok = False
             capture.process.stdout.close()
         if listener is not None:
