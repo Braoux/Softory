@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   gvisor-systrap:
-    if: github.repository == 'Braoux/Softory' && github.actor == 'Braoux' && github.event.pull_request.head.repo.full_name == 'Braoux/Softory' && github.event.pull_request.head.ref == 'experiment/15-hosted-gvisor-systrap' && github.run_attempt == '1'
+    if: github.repository == 'Braoux/Softory' && github.actor == 'Braoux' && github.event.pull_request.head.repo.full_name == 'Braoux/Softory' && github.event.pull_request.head.ref == 'experiment/15-hosted-gvisor-flag-introspection' && github.run_attempt == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 7
     steps:
