@@ -1,7 +1,7 @@
 import { runGateScenario } from './gate-fixture.mjs';
-import { checkFixtureConsent, fixtureConsentSubject, fixtureMandate } from './consent-fixture.mjs';
+import { checkFixtureConsent, fixtureConsentSubject, fixtureMandate, fixtureMissionContract } from './consent-fixture.mjs';
 import { planFixtureTeam } from './team-fixture.mjs';
-import { createFixture, reserve, markUnknown, recordClosure, reconcile } from './mission.mjs';
+import { createFixture, fixtureContractDigest, reserve, markUnknown, recordClosure, reconcile } from './mission.mjs';
 import { discoverFixture, prepareChange, verifyFixture, createPublicationFixture,
   fixturePublicationPermit, publishFixture, reconcilePublication } from './scenario.mjs';
 
@@ -41,12 +41,12 @@ export function runSimulation(args) {
 
 // Fixed test data only. Callers cannot supply a repository, cost, authority, or action.
 function runScenario(kind) {
-  const budget = createFixture(100);
+  const budgetLimit = 100;
   const authorizedCap = 40;
   const plan = planFixtureTeam({ profile: 'fixture:logic-change', cap: authorizedCap,
     verifierAvailable: kind !== 'no-verifier' });
   const halted = (extra = {}) => ({ mode: 'simulation', operational: false, externalEffects: 0,
-    scenario: kind, plan, ...extra, budget: { limit: budget.limit, spent: budget.spent, reserved: budget.reserved },
+    scenario: kind, plan, ...extra, budget: { limit: budgetLimit, spent: 0, reserved: 0 },
     publication: { initial: 'not-attempted', observed: 'not-attempted', receipt: null, count: 0 } });
   if (plan.type === 'fixture:proposal-refused') return halted();
   const implementer = plan.team.find(member => member.role === 'implementer');
@@ -56,7 +56,7 @@ function runScenario(kind) {
   const reviewer = verifierPrincipals.get(verifier?.agentId);
   const authorizedImplementer = 'fixture:implementer';
   if (implementer?.agentId !== authorizedImplementer || !reviewer || reviewer === implementer.agentId || plan.proposedUnits > authorizedCap ||
-      plan.cap !== authorizedCap || authorizedCap > budget.limit) throw new Error('inconsistent fixture team');
+      plan.cap !== authorizedCap || authorizedCap > budgetLimit) throw new Error('inconsistent fixture team');
   const snapshot = discoverFixture(kind === 'incomplete-discovery' ? 'unobserved-status' : 'complete');
   const candidate = prepareChange(snapshot);
   if (!candidate) return halted({ discoveryRevision: snapshot.revision,
@@ -75,26 +75,33 @@ function runScenario(kind) {
   });
   const principal = authorizedImplementer;
   const layers = ['instance', 'project', 'mission'];
+  // The trusted fixture snapshot is initialized only after the prior typed consent.
+  const contract = fixtureMissionContract(candidate);
+  const authorizationVersion = { contractVersion: contract.version, contractDigest: fixtureContractDigest(contract),
+    stateVersion: mandate.stateVersion, policyVersions: contract.policyVersions };
+  if (authorizationVersion.contractDigest !== mandate.contractDigest) throw new Error('inconsistent fixture contract');
+  const budget = createFixture(budgetLimit, contract, 'active', mandate.stateVersion);
   const request = { principal, instance: mandate.instance, project: mandate.project, mission: mandate.mission,
     key: 'one', digest: candidate.digest, action: 'simulate:plan', amount: authorizedCap,
-    sender: 'fixture:accounting-sender', epoch: 1 };
+    sender: 'fixture:accounting-sender', epoch: 1, revision: mandate.revision, ...authorizationVersion };
   // Fixture mandate is fixed independently of the team chosen above.
   const allowed = new Map([
     [authorizedImplementer, 'simulate:plan'], ['fixture:accounting-reviewer', 'simulate:reconcile'],
   ]);
   const makeGrants = (actor, action) => allowed.get(actor) !== action ? [] :
     layers.map((layer, index) => ({ layer, principal: actor, action,
-      revoked: false, from: 0, until: 10, sender: request.sender, epoch: request.epoch,
+      revoked: false, from: 0, until: 10, sender: request.sender, epoch: request.epoch, ...authorizationVersion,
       scope: Object.fromEntries(layers.slice(0, index + 1).map(key => [key, request[key]])) }));
   const grants = makeGrants(principal, request.action);
   const reserved = reserve(budget, request, grants, 1);
   if (reserved.outcome !== 'reserved' || !verification) throw new Error('inconsistent fixture baseline');
   const pending = markUnknown(reserved.state, request, grants, 2);
   if (pending.outcome !== 'unknown') throw new Error('inconsistent fixture accounting');
-  const observer = { principal: 'fixture:accounting-reviewer' };
+  const observer = { principal: 'fixture:accounting-reviewer', ...authorizationVersion };
   const bound = { observer: observer.principal, digest: candidate.digest,
     correlation: JSON.stringify([principal, request.instance, request.project, request.mission, request.key]),
-    sender: request.sender, epoch: request.epoch, closureId: 'fixture:accounting-closure' };
+    sender: request.sender, epoch: request.epoch, closureId: 'fixture:accounting-closure',
+    revision: request.revision, ...authorizationVersion };
   const observerGrants = makeGrants(observer.principal, 'simulate:reconcile');
   const closed = recordClosure(pending.state, request, observer, observerGrants, 3,
     { ...bound, kind: 'fixture:sender-closed', closedAt: 3 });
