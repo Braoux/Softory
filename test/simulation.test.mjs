@@ -93,3 +93,21 @@ test('fixed consent refusal, absence and staleness block before any accounting o
     assert.equal(result.operational, false);
   }
 });
+
+test('fixed incomplete discovery exposes only the fixture gap and cannot reserve or publish', () => {
+  const response = runSimulation(['--scenario', 'incomplete-discovery']);
+  assert.equal(response.code, 0);
+  const result = JSON.parse(response.output);
+  assert.equal(result.operational, false);
+  assert.equal(result.externalEffects, 0);
+  assert.equal(result.disposition, 'blocked-discovery');
+  assert.equal(result.discoveryRevision, 'fixture:r1');
+  assert.match(result.discoveryDigest, /^[a-f0-9]{64}$/);
+  assert.equal(result.discovery.status, 'incomplete');
+  assert.deepEqual(result.discovery.gaps, [{ path: 'status.txt', status: 'not-observed', reason: 'fixture:read-unavailable' }]);
+  assert.equal(result.consent, undefined);
+  assert.deepEqual(result.budget, { limit: 100, spent: 0, reserved: 0 });
+  assert.deepEqual(result.publication, { initial: 'not-attempted', observed: 'not-attempted', receipt: null, count: 0 });
+  const nominal = JSON.parse(runSimulation(['--scenario', 'nominal']).output);
+  assert.equal(nominal.publication.count, 1);
+});
