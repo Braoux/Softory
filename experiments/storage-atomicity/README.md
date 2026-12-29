@@ -32,3 +32,9 @@ Après arrêt, les deux oracles `prepare`/arrêt sont exercés sous deux session
 La valeur d'une preuve locale ne garantit pas la fermeture physique et un type d'observation n'est pas une attestation fournisseur. Ce test n'établit que la sémantique transactionnelle sous données fictives, dans la CI isolée. Aucun accès externe ni redémarrage opérationnel.
 
 Le test de concurrence du règlement présente deux fois la même observation sous la même identité (idempotence du doublon). Le lot de correction conserve l'identité synthétique des acteurs de preuve et d'observation, interdit qu'un autre acteur reprenne silencieusement leur ID et impose l'unicité de l'ID d'observation par portée, y compris entre deux intentions différentes. Les autorités restent fabriquées ; le journal n'est pas une preuve d'identité réelle.
+
+## Reprise autorisée, sans restauration de grants
+
+Ce modèle prolonge le contrat local : l'arrêt place une portée en quarantaine. Le déverrouillage exige une clôture enregistrée, aucun encours incertain ou réservé et une décision synthétique exacte de l'autorité de reprise. L'état actif et la nouvelle génération ne créent aucun grant ; tous octrois de l'ancienne portée sont désactivés dans la même transaction, le journal de reprise conserve approbation et clôture. Le test doit démontrer les refus avant règlement, l'interdiction d'un grant futur prématuré, le rollback des trois écritures, l'unicité sous chevauchement de deux appels et la nécessité d'un octroi nouveau explicite après reprise.
+
+La « quarantaine » est uniquement un invariant de ce contrat SQL. Il ne valide ni une restauration réelle d'un backup de ce contrat, ni l'arrêt physique de l'ancien émetteur, ni la récupération de processus, ni une activation de transport. Les identités et décisions sont fabriquées par le test, pas authentifiées ; le résultat dépend de la CI PostgreSQL exacte.

@@ -7,6 +7,8 @@ CREATE TABLE storage_contract_fixture.scope_state (
   generation integer NOT NULL CHECK (generation > 0),
   cap integer NOT NULL CHECK (cap > 0),
   active boolean NOT NULL DEFAULT true,
+  quarantined boolean NOT NULL DEFAULT false,
+  CHECK (active <> quarantined),
   reserved integer NOT NULL DEFAULT 0 CHECK (reserved BETWEEN 0 AND cap),
   spent integer NOT NULL DEFAULT 0 CHECK (spent BETWEEN 0 AND cap - reserved),
   emitter text NOT NULL DEFAULT 'fixture-emitter',
@@ -64,7 +66,7 @@ BEGIN
 
   SELECT * INTO authority FROM storage_contract_fixture.scope_state
     WHERE scope = p_scope FOR UPDATE;
-  IF NOT FOUND OR NOT authority.active OR authority.generation <> p_generation OR NOT EXISTS (
+  IF NOT FOUND OR NOT authority.active OR authority.quarantined OR authority.generation <> p_generation OR NOT EXISTS (
     SELECT 1 FROM storage_contract_fixture.grant_state
     WHERE grant_id = p_grant AND scope = p_scope AND actor = p_actor
       AND capability = 'fixture.reserve' AND generation = authority.generation AND active
@@ -166,7 +168,7 @@ BEGIN
     RETURN 'denied-input';
   END IF;
   SELECT * INTO authority FROM storage_contract_fixture.scope_state WHERE scope=p_scope FOR UPDATE;
-  IF NOT FOUND OR NOT authority.active OR authority.generation <> p_generation OR NOT EXISTS (
+  IF NOT FOUND OR NOT authority.active OR authority.quarantined OR authority.generation <> p_generation OR NOT EXISTS (
     SELECT 1 FROM storage_contract_fixture.grant_state
     WHERE grant_id=p_grant AND scope=p_scope AND actor=p_actor
       AND capability='fixture.departure' AND generation=authority.generation AND active
@@ -189,7 +191,7 @@ BEGIN
     RETURN 'denied-input';
   END IF;
   SELECT * INTO authority FROM storage_contract_fixture.scope_state WHERE scope=p_scope FOR UPDATE;
-  IF NOT FOUND OR NOT authority.active OR authority.generation <> p_generation OR NOT EXISTS (
+  IF NOT FOUND OR NOT authority.active OR authority.quarantined OR authority.generation <> p_generation OR NOT EXISTS (
     SELECT 1 FROM storage_contract_fixture.grant_state
     WHERE grant_id=p_grant AND scope=p_scope AND actor=p_actor
       AND capability='fixture.stop' AND generation=authority.generation AND active
@@ -201,7 +203,7 @@ BEGIN
       WHERE scope=p_scope AND state='prepared' RETURNING units
   ) SELECT COALESCE(sum(units), 0)::integer INTO released FROM refused;
   UPDATE storage_contract_fixture.scope_state
-    SET active=false, generation=generation+1, reserved=reserved-released,
+    SET active=false, quarantined=true, generation=generation+1, reserved=reserved-released,
       closure_generation=NULL, closure_proof=NULL, closure_observer=NULL WHERE scope=p_scope;
   RETURN 'stopped';
 END $$;
@@ -248,7 +250,7 @@ BEGIN
     RETURN 'denied-input';
   END IF;
   SELECT * INTO authority FROM storage_contract_fixture.scope_state WHERE scope=p_scope FOR UPDATE;
-  IF NOT FOUND OR authority.active OR authority.generation <> p_generation
+  IF NOT FOUND OR authority.active OR NOT authority.quarantined OR authority.generation <> p_generation
      OR authority.emitter <> p_emitter OR p_observer = p_emitter OR EXISTS (
     SELECT 1 FROM storage_contract_fixture.intent WHERE scope=p_scope AND actor=p_observer
   ) OR NOT EXISTS (
@@ -283,7 +285,7 @@ BEGIN
     RETURN 'denied-input';
   END IF;
   SELECT * INTO authority FROM storage_contract_fixture.scope_state WHERE scope=p_scope FOR UPDATE;
-  IF NOT FOUND OR authority.active OR authority.generation <> p_generation OR p_observer = p_actor
+  IF NOT FOUND OR authority.active OR NOT authority.quarantined OR authority.generation <> p_generation OR p_observer = p_actor
      OR p_observer = authority.emitter OR NOT EXISTS (
     SELECT 1 FROM storage_contract_fixture.grant_state
     WHERE grant_id=p_grant AND scope=p_scope AND actor=p_observer
@@ -327,3 +329,93 @@ INSERT INTO storage_contract_fixture.grant_state VALUES
   ('reserve-h', 'project-h', 'actor-fixture', 'fixture.reserve', 1, true),
   ('depart-h', 'project-h', 'actor-fixture', 'fixture.departure', 1, true),
   ('stop-h', 'project-h', 'owner-fixture', 'fixture.stop', 1, true);
+
+-- Synthetic restart gate. No actual worker, transport, restored credentials,
+-- trusted attestation or external authorization. The current generation and
+-- quarantine latch must be explicit, even after the previous holds are settled.
+CREATE TABLE storage_contract_fixture.resume_history (
+  scope text NOT NULL REFERENCES storage_contract_fixture.scope_state(scope),
+  stopped_generation integer NOT NULL,
+  resumed_generation integer NOT NULL CHECK (resumed_generation = stopped_generation + 1),
+  old_emitter text NOT NULL,
+  new_emitter text NOT NULL CHECK (new_emitter <> old_emitter),
+  closure_proof text NOT NULL,
+  closure_observer text NOT NULL,
+  approver text NOT NULL,
+  approval_grant text NOT NULL,
+  approval_id text NOT NULL,
+  PRIMARY KEY (scope, stopped_generation),
+  UNIQUE (scope, approval_id)
+);
+
+-- Fixture setup records an explicit, exact owner decision. Not an instruction
+-- or authorization obtained from an untrusted caller.
+CREATE TABLE storage_contract_fixture.resume_approval (
+  scope text NOT NULL REFERENCES storage_contract_fixture.scope_state(scope),
+  approval_id text NOT NULL,
+  generation integer NOT NULL,
+  approver text NOT NULL,
+  approval_grant text NOT NULL,
+  closure_proof text NOT NULL,
+  old_emitter text NOT NULL,
+  new_emitter text NOT NULL CHECK (new_emitter <> old_emitter),
+  PRIMARY KEY (scope, approval_id)
+);
+
+CREATE FUNCTION storage_contract_fixture.resume_scope(
+  p_scope text, p_approver text, p_grant text, p_generation integer,
+  p_closure_proof text, p_approval text, p_new_emitter text
+) RETURNS text LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+DECLARE
+  authority storage_contract_fixture.scope_state%ROWTYPE;
+BEGIN
+  IF p_scope IS NULL OR p_approver IS NULL OR p_grant IS NULL OR p_generation IS NULL
+     OR p_closure_proof IS NULL OR p_approval IS NULL OR p_approval !~ '^[a-z0-9-]{1,48}$'
+     OR p_new_emitter IS NULL OR p_new_emitter !~ '^[a-z0-9-]{1,48}$' THEN
+    RETURN 'denied-input';
+  END IF;
+  SELECT * INTO authority FROM storage_contract_fixture.scope_state WHERE scope=p_scope FOR UPDATE;
+  IF NOT FOUND OR authority.active OR NOT authority.quarantined OR
+     authority.generation <> p_generation OR NOT EXISTS (
+    SELECT 1 FROM storage_contract_fixture.grant_state
+    WHERE grant_id=p_grant AND scope=p_scope AND actor=p_approver
+      AND capability='fixture.resume' AND generation=authority.generation AND active
+  ) THEN RETURN 'denied-authority'; END IF;
+  IF authority.closure_generation IS DISTINCT FROM p_generation OR
+     authority.closure_proof IS DISTINCT FROM p_closure_proof THEN RETURN 'denied-closure'; END IF;
+  IF p_new_emitter = authority.emitter OR p_approver = authority.emitter OR
+     p_approver = p_new_emitter OR p_approver = authority.closure_observer OR EXISTS (
+    SELECT 1 FROM storage_contract_fixture.intent WHERE scope=p_scope AND
+      (actor=p_approver OR observation_actor=p_approver)
+  ) THEN RETURN 'denied-identity'; END IF;
+  IF authority.reserved <> 0 OR EXISTS (
+    SELECT 1 FROM storage_contract_fixture.intent
+    WHERE scope=p_scope AND state IN ('prepared', 'unknown')
+  ) THEN RETURN 'denied-unresolved'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM storage_contract_fixture.resume_approval WHERE scope=p_scope
+     AND approval_id=p_approval AND generation=authority.generation AND approver=p_approver
+     AND approval_grant=p_grant AND closure_proof=p_closure_proof AND old_emitter=authority.emitter
+     AND new_emitter=p_new_emitter) OR EXISTS (SELECT 1 FROM storage_contract_fixture.resume_history
+     WHERE scope=p_scope AND approval_id=p_approval) THEN RETURN 'denied-approval'; END IF;
+  IF EXISTS (SELECT 1 FROM storage_contract_fixture.grant_state WHERE scope=p_scope
+     AND generation>authority.generation AND active) THEN RETURN 'denied-future-grant'; END IF;
+  -- Keep the evidence of previous closure and attribution in history before
+  -- clearing the latch. A resumed generation does not restore any older grant.
+  INSERT INTO storage_contract_fixture.resume_history VALUES
+    (p_scope, authority.generation, authority.generation+1, authority.emitter, p_new_emitter,
+     authority.closure_proof, authority.closure_observer, p_approver, p_grant, p_approval);
+  -- No old grant is restored even if it would otherwise be applicable. Fixture
+  -- mutations of authority outside these functions occur with no workers active.
+  UPDATE storage_contract_fixture.grant_state SET active=false WHERE scope=p_scope;
+  UPDATE storage_contract_fixture.scope_state SET active=true, quarantined=false,
+    generation=generation+1, emitter=p_new_emitter,
+    closure_generation=NULL, closure_proof=NULL, closure_observer=NULL WHERE scope=p_scope;
+  RETURN 'resumed';
+END $$;
+
+INSERT INTO storage_contract_fixture.scope_state (scope, generation, cap) VALUES
+  ('project-i', 1, 100);
+INSERT INTO storage_contract_fixture.grant_state VALUES
+  ('reserve-i', 'project-i', 'actor-fixture', 'fixture.reserve', 1, true),
+  ('depart-i', 'project-i', 'actor-fixture', 'fixture.departure', 1, true),
+  ('stop-i', 'project-i', 'owner-fixture', 'fixture.stop', 1, true);
