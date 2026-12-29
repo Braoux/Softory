@@ -22,4 +22,6 @@ jobs:
       - name: Preuves synthétiques, deux processus
         shell: bash
         run: |
+          if NODE_OPTIONS=--no-warnings bash experiments/independent-evidence/run.sh; then exit 1; fi
+          if NODE_PATH=fixture-invalid bash experiments/independent-evidence/run.sh; then exit 1; fi
           bash experiments/independent-evidence/run.sh
