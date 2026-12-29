@@ -13,7 +13,9 @@ case "$(uname -r)" in *[Mm]icrosoft*|*[Ww][Ss][Ll]*) fail 'wsl-kernel-refused';;
 [[ "${ID:-}" == ubuntu && "${VERSION_ID:-}" == 24.04 ]] || fail 'unsupported-distro'
 virt=$(systemd-detect-virt --vm) || fail 'dedicated-vm-required'
 case "$virt" in microsoft|qemu|kvm) ;; *) fail 'unsupported-vm';; esac
-if systemd-detect-virt --container --quiet; then fail 'container-refused'; fi
+container_rc=0
+container_kind=$(systemd-detect-virt --container) || container_rc=$?
+[[ "$container_rc" == 1 && "$container_kind" == none ]] || fail 'container-or-detection-refused'
 [[ "$(hostname)" == softory-isolation-lab ]] || fail 'wrong-vm-name'
 sudo -n true || fail 'guest-administration-refused'
 marker=/etc/softory-dedicated-vm-v1

@@ -25,6 +25,8 @@ function New-Scenario {
         Calls=[System.Collections.Generic.List[string]]::new()
         Version='{"multipass":"1.17.0","multipassd":"1.17.0"}'
         Driver='hcs'
+        PrivilegedMounts='false'
+        Primary='primary'
         List='{"list":[]}'
         SecondList=$null
         ListCalls=0
@@ -42,7 +44,14 @@ function Make-Run($State) {
         $State.Calls.Add(($Arguments -join '|'))
         switch ($Arguments[0]) {
             'version' { return $State.Version }
-            'get' { return $State.Driver }
+            'get' {
+                switch ($Arguments[1]) {
+                    'local.driver' { return $State.Driver }
+                    'local.privileged-mounts' { return $State.PrivilegedMounts }
+                    'client.primary-name' { return $State.Primary }
+                    default { throw 'unexpected mock setting' }
+                }
+            }
             'list' {
                 $State.ListCalls++
                 if ($State.ListCalls -gt 1 -and $null -ne $State.SecondList) { return $State.SecondList }
@@ -90,7 +99,7 @@ $payload = @(Make-Payload)
 $s = New-Scenario
 $r = Invoke-SoftoryPreparation -Run (Make-Run $s) -Payload $payload
 Assert-Equal $r 'status=check-ready vm-created=false qualification=not-run' 'default status'
-Assert-Equal ($s.Calls -join ';') 'version|--format|json;get|local.driver;list|--format|json' 'exact default sequence'
+Assert-Equal ($s.Calls -join ';') 'version|--format|json;get|local.driver;get|local.privileged-mounts;get|client.primary-name;list|--format|json' 'exact default sequence'
 Write-Host 'PASS check-only reads'
 
 # Explicit preparation: exact target/resources; individual SHA checks and
@@ -99,20 +108,31 @@ $s = New-Scenario
 $r = Invoke-SoftoryPreparation -Run (Make-Run $s) -Payload $payload -Prepare
 Assert-Equal $r 'status=prepared qualification=not-run operational=false' 'prepare status'
 $expected = @(
-    'version|--format|json','get|local.driver','list|--format|json',
-    'get|local.driver','list|--format|json',
+    'version|--format|json','get|local.driver','get|local.privileged-mounts','get|client.primary-name','list|--format|json',
+    'get|local.driver','get|local.privileged-mounts','get|client.primary-name','list|--format|json',
     'launch|24.04|--name|softory-isolation-lab|--cpus|4|--memory|6G|--disk|24G|--timeout|600',
-    'get|local.driver','info|softory-isolation-lab|--format|json',
+    'get|local.driver','get|local.privileged-mounts','get|client.primary-name','info|softory-isolation-lab|--format|json',
     'exec|softory-isolation-lab|--|mkdir|-m|0700|--|/home/ubuntu/softory-vm-qualification'
 )
 foreach ($name in @('bootstrap.sh','qualify.py','probe.c','extract.py')) {
     $expected += "transfer|guest/$name|softory-isolation-lab:/home/ubuntu/softory-vm-qualification/$name"
     $expected += "exec|softory-isolation-lab|--|sha256sum|--|/home/ubuntu/softory-vm-qualification/$name"
 }
-$expected += 'get|local.driver','info|softory-isolation-lab|--format|json',
-    'exec|softory-isolation-lab|--|bash|--|/home/ubuntu/softory-vm-qualification/bootstrap.sh'
+$expected += 'get|local.driver','get|local.privileged-mounts','get|client.primary-name','info|softory-isolation-lab|--format|json',
+    'exec|softory-isolation-lab|--|bash|--|/home/ubuntu/softory-vm-qualification/bootstrap.sh',
+    'get|local.driver','get|local.privileged-mounts','get|client.primary-name','info|softory-isolation-lab|--format|json'
 Assert-Equal ($s.Calls -join ';') ($expected -join ';') 'exact prepare command allowlist'
 Write-Host 'PASS explicit prepare exact allowlist'
+$s=New-Scenario
+$r=Invoke-SoftoryPreparation -Run (Make-Run $s) -Payload $payload -CheckPrepared
+Assert-Equal $r 'status=prepared-vm-settings-confirmed qualification=not-run operational=false' 'prepared read-only status'
+Assert-Equal ($s.Calls -join ';') 'version|--format|json;get|local.driver;get|local.privileged-mounts;get|client.primary-name;info|softory-isolation-lab|--format|json' 'prepared read-only exact sequence'
+$s=New-Scenario; $failed=$false
+try { [void](Invoke-SoftoryPreparation -Run (Make-Run $s) -Payload $payload -Prepare -CheckPrepared) }
+catch { $failed=$true }
+Assert-True $failed 'conflicting explicit modes refused'
+Assert-Equal $s.Calls.Count 0 'no calls for conflicting modes'
+Write-Host 'PASS prepared check reads'
 
 foreach ($bad in @('', 'null', '[]', '[{"list":[]}]', '{"list":null}', '{"list":{}}',
                      '{"wrong":[]}', '{"list":[{}]}', '{broken', '{"list":[{"name":"x","state":""}]}')) {
@@ -145,7 +165,15 @@ foreach ($version in @('', '{"multipass":"1.17.0"}', '{"multipass":"1.16.0","mul
     Assert-Refused $s $payload 'unsupported version'
     Assert-NoLaunch $s 'no launch on version refusal'
 }
-Write-Host 'PASS driver and version refused'
+foreach ($enabled in @('','true','yes')) {
+    $s=New-Scenario; $s.PrivilegedMounts=$enabled
+    Assert-Refused $s $payload 'privileged mounts enabled or unknown'
+    Assert-NoLaunch $s 'no launch on mounts setting refusal'
+}
+$s=New-Scenario; $s.Primary='softory-isolation-lab'
+Assert-Refused $s $payload 'target configured primary'
+Assert-NoLaunch $s 'no launch on primary conflict'
+Write-Host 'PASS driver, version, mounts and primary refused'
 
 $s = New-Scenario; $s.FailLaunch=$true
 Assert-Refused $s $payload 'launch failure'
@@ -177,4 +205,4 @@ $s=New-Scenario; $badPayload=@(Make-Payload); $badPayload[1].sha256='f'*64
 Assert-Refused $s $badPayload 'payload reviewed pin mismatch'
 Assert-Equal $s.Calls.Count 0 'no calls before payload pin validation'
 Write-Host 'PASS payload allowlist'
-Write-Host '8 mock groups passed; no actual Multipass, administrator, VM, bootstrap or qualification.'
+Write-Host '9 mock groups passed; no actual Multipass, administrator, VM, bootstrap or qualification.'

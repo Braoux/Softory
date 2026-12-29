@@ -49,10 +49,20 @@ function Confirm-Version([scriptblock]$Run) {
     return $client
 }
 
-function Confirm-Driver([scriptblock]$Run) {
+function Confirm-HostSettings([scriptblock]$Run) {
     $driver = & $Run -Arguments @('get','local.driver')
     if ($driver -isnot [string] -or $driver.Trim() -cne 'hcs') {
         throw 'The current driver must already be hcs. No driver change is attempted.'
+    }
+    $mounts = & $Run -Arguments @('get','local.privileged-mounts')
+    if ($mounts -isnot [string] -or $mounts.Trim() -cne 'false') {
+        throw 'Privileged host mounts must already be disabled. No setting change is attempted.'
+    }
+    $primary = & $Run -Arguments @('get','client.primary-name')
+    if ($primary -isnot [string] -or
+        ($primary -cne '' -and $primary -cnotmatch '^[A-Za-z0-9][A-Za-z0-9-]{0,62}$') -or
+        $primary -ieq $script:VmName) {
+        throw 'Dedicated VM must not be the configured primary instance.'
     }
 }
 
@@ -76,7 +86,7 @@ function Confirm-NameAbsent([scriptblock]$Run) {
 }
 
 function Confirm-PreparedVm([scriptblock]$Run) {
-    Confirm-Driver $Run
+    Confirm-HostSettings $Run
     $data = Convert-StrictObject (& $Run -Arguments @('info',$script:VmName,'--format','json'))
     $errors = Get-Property $data 'errors'
     if ($null -eq $errors -or $errors -isnot [array] -or $errors.Count -ne 0) { throw 'Multipass info reported errors.' }
@@ -120,10 +130,16 @@ function Confirm-Payload($Payload) {
 function Invoke-SoftoryPreparation {
     param([Parameter(Mandatory=$true)][scriptblock]$Run,
           [Parameter(Mandatory=$true)][object[]]$Payload,
-          [switch]$Prepare)
+          [switch]$Prepare,
+          [switch]$CheckPrepared)
+    if ($Prepare -and $CheckPrepared) { throw 'Choose only one explicit mode.' }
     Confirm-Payload $Payload
     $version = Confirm-Version $Run
-    Confirm-Driver $Run
+    if ($CheckPrepared) {
+        Confirm-PreparedVm $Run
+        return 'status=prepared-vm-settings-confirmed qualification=not-run operational=false'
+    }
+    Confirm-HostSettings $Run
     Confirm-NameAbsent $Run
     Write-Host "multipass=$version driver=hcs vm-name=$script:VmName"
     if (-not $Prepare) {
@@ -132,7 +148,7 @@ function Invoke-SoftoryPreparation {
 
     # Recheck just before the only launch. Multipass itself must reject a
     # name race. Exclusive human operation of this dedicated target is required.
-    Confirm-Driver $Run
+    Confirm-HostSettings $Run
     Confirm-NameAbsent $Run
     [void](& $Run -Arguments @('launch','24.04','--name',$script:VmName,'--cpus','4','--memory','6G','--disk','24G','--timeout','600'))
     Confirm-PreparedVm $Run
@@ -152,6 +168,7 @@ function Invoke-SoftoryPreparation {
     if ($bootstrap -isnot [string] -or $bootstrap -cnotmatch '(?m)^status=guest-prepared qualification=not-run\r?$') {
         throw 'Guest preparation marker not confirmed.'
     }
+    Confirm-PreparedVm $Run
     return 'status=prepared qualification=not-run operational=false'
 }
 

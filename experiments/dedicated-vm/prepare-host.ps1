@@ -1,6 +1,6 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([switch]$Prepare)
+param([switch]$Prepare, [switch]$CheckPrepared)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ($env:OS -cne 'Windows_NT') { throw 'Windows host required.' }
@@ -46,7 +46,7 @@ try {
     }
     Push-Location -LiteralPath $PSScriptRoot
     try {
-        $result = Invoke-SoftoryPreparation -Run $run -Payload $payload -Prepare:$Prepare
+        $result = Invoke-SoftoryPreparation -Run $run -Payload $payload -Prepare:$Prepare -CheckPrepared:$CheckPrepared
         Write-Host $result
     } finally { Pop-Location }
 } catch {
