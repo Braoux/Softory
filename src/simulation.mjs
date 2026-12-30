@@ -1,3 +1,4 @@
+import { renderFixtureReport } from './fixture-report.mjs';
 import { runSupervisionHostScenario } from './supervision-host-fixture.mjs';
 import { runRecoveryScenario } from './recovery-fixture.mjs';
 import { runGateScenario } from './gate-fixture.mjs';
@@ -15,6 +16,16 @@ const FIXTURE = 'softory-local-v1';
  * @returns {{code: number, output: string}}
  */
 export function runSimulation(args) {
+  if (args.length === 1 && args[0] === '--rapport-fixture') {
+    try {
+      return { code: 0, output: renderFixtureReport([
+        runScenario('nominal'), runScenario('refused'), runRecoveryScenario('stop-after-unknown'),
+        runSupervisionHostScenario('lifecycle'),
+      ]) };
+    } catch {
+      return { code: 2, output: 'Rapport de fixture refusé : données absentes ou incohérentes.' };
+    }
+  }
   if (args.length === 2 && args[0] === '--supervision-scenario' &&
       ['reconnect', 'revoked', 'lifecycle'].includes(args[1])) {
     return { code: 0, output: JSON.stringify(runSupervisionHostScenario(args[1])) };
