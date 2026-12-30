@@ -24,6 +24,14 @@ Le workflow dédié particularisé de #83 reste exclu, comme les cinq workflows 
 
 Après la publication de la base candidate historique, main a évolué de `8773d67309253a3b4b3db6cd9230077bc5e09a80` à `92e5fd834c171e7eb91dc7dcdb27d00a73df93b6` (#82), changement README uniquement. La branche candidate garde les neuf blobs de son ancêtre commun ; aucune modification README dans sa diff additive. Le changement de main reste distinct et n'est pas annulé, ni fusionné ici. Les deux CI ordinaires utilisent le contexte de PR, sans adopter cette branche ou requalifier son ancien README.
 
+## Source de restauration PostgreSQL de confiance — preuve historique #84
+
+Les quatre fichiers de [#84](https://github.com/Braoux/Softory/pull/84) `ecc23a4d7d250fe56eb2fbb6425d5d5398fc3387` sont conservés à l'identique et réemploient #79/#83 intacts. Le premier essai [52776840478](https://github.com/Braoux/Softory/actions/runs/52776840478) a refusé la configuration (préfixe de rôle PostgreSQL réservé `pg_`), zéro test et serveur arrêté. Après correction du seul nom de rôle et revue indépendante, [CI dédiée 52776958877](https://github.com/Braoux/Softory/actions/runs/52776958877) : pg_dump/pg_restore réels, 7/7 méthodes, arrêt puis PASS. CI ordinaire 52776958900 distincte. Aucune relance de ce workflow dans #80.
+
+La restauration de la fixture #83 dans une autre base du même cluster de confiance vérifie la provenance et l'époque hors dump, interdit l'accès worker, impose une quarantaine CAS avec réserve fictive40 et grants révoqués. Aucune réémission ou reprise, aucune libération de la réserve ; le fournisseur original courant n'est observé que séparément. La « restauration du nouveau registre non démontrée » dans la preuve #83 historique décrit la portée de #83 seul ; #84 apporte cette nouvelle observation locale sans lever les autres limites. Pas de crash matériel, restauration du custodian, preuve signée, adversaire OS/DB, accès externe/de production, autorité réelle, VM ou réautorisation. #14c3 demeure ouvert.
+
+Pour une éventuelle reproduction manuelle distinctement autorisée uniquement dans un bac Linux privé jetable PostgreSQL16 préinstallé non-root, voir les [conditions exactes](../../experiments/pg-stop-restore-fixture/README.md). Garde d'identité/arrêt/nettoyage #83 inchangée, socket privé sans TCP, aucune installation. Ne pas exécuter sur un cluster existant, hôte personnel/production ou VM non autorisée. Workflow particulier #84 exclu, aucune nouvelle preuve de restauration du candidat intégré ni exécution automatique.
+
 ## Provenance et frontière exacte
 
 | Entrée | SHA source | Sélection |
