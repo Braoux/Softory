@@ -1,0 +1,53 @@
+name: Vérifications locales
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .node-version
+      - run: npm test
+      - run: npm run simulate -- --fixture
+      - name: Rapport local de fixture (véritable point d'entrée CLI)
+        shell: bash
+        run: |
+          set -euo pipefail
+          report=$(npm run --silent simulate -- --rapport-fixture)
+          grep -Fq 'NON OPÉRATIONNELLE' <<< "$report"
+          grep -Fq '## 3. Interruption' <<< "$report"
+          grep -Fq '## 4. Supervision et reprise' <<< "$report"
+          [[ "$report" == "$(npm run --silent simulate -- --rapport-fixture)" ]]
+          set +e
+          refused=$(npm run --silent simulate -- --rapport-fixture SECRET-DO-NOT-PRINT 2>&1)
+          code=$?
+          set -e
+          [[ "$code" == 2 && "$refused" == 'Mode refusé. Seules les fixtures locales sont disponibles.' ]]
+      - run: python3 scripts/check_mvp_traceability.py
+      - run: python3 scripts/check_qualification_ledger.py
+      - name: Preuves synthétiques, deux processus
+        shell: bash
+        run: |
+          if NODE_OPTIONS=--no-warnings bash experiments/independent-evidence/run.sh; then exit 1; fi
+          if NODE_PATH=fixture-invalid bash experiments/independent-evidence/run.sh; then exit 1; fi
+          bash experiments/independent-evidence/run.sh
+      - name: Fixtures de reprise locales AF_UNIX (aucun service externe)
+        run: |
+          python3 -B -m unittest discover -s experiments/local-ack-fixture -v
+          python3 -B -m unittest discover -s experiments/client-crash-fixture -v
+          python3 -B -m unittest discover -s experiments/stop-recovery-fixture -v
+      - name: Fixture Git temporaire sans remote
+        run: python3 -B -m unittest discover -s experiments/git-artifact-evidence -v
+      - name: Contrat hors VM de qualification dédiée (aucune invocation OCI)
+        run: python3 -I -B -m unittest discover -s experiments/dedicated-vm/guest -p test_qualify.py -v
+      - name: Contrat hors VM de lecture de rapports synthétiques
+        run: python3 -I -B -m unittest discover -s experiments/dedicated-vm -p test_review_report.py -v

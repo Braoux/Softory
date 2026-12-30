@@ -1,0 +1,7 @@
+guest/*.sh text eol=lf
+guest/*.py text eol=lf
+guest/*.c text eol=lf
+review-report.py text eol=lf
+test_review_report.py text eol=lf
+REPORT-README.md text eol=lf
+HOST-README.md text eol=lf
