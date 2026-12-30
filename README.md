@@ -57,7 +57,7 @@ Résultats CI reproductibles sur révisions précises : [consentement #27](https
 
 ### Rapport de démonstration (candidat additif sur #68)
 
-Sur la branche candidate contenant ce changement, exécuter `npm run --silent simulate -- --rapport-fixture` pour afficher un dossier Markdown autonome dans le terminal. Avec `--silent`, la sortie standard ne contient que le rapport. Copier le texte manuellement pour le partager ; le simulateur n'écrit ni ne transmet aucun fichier. Les quatre exercices sont indépendants : nominal, refus du mandat, interruption incertaine et cycle de supervision distinct. Une absence de données attendues ou une incohérence refuse le rapport entier. Cette présentation de fixtures ne constitue ni une vérification indépendante ni une démonstration réelle #17, et ne modifie aucun état opérationnel. Les commandes JSON existantes restent inchangées.
+Sur la branche candidate contenant ce changement, exécuter `npm run --silent simulate -- --rapport-fixture` pour afficher un dossier Markdown autonome dans le terminal. Avec `--silent`, la sortie standard ne contient que le rapport. Copier le texte manuellement pour le partager ; le simulateur n'écrit ni ne transmet aucun fichier. Les quatre exercices sont indépendants : nominal, refus du mandat, interruption incertaine et cycle de supervision distinct. Une absence de données attendues ou une incohérence dans les prédicats projetés refuse le rapport entier ; il ne s'agit pas d'un validateur complet du schéma des fixtures. Cette présentation de fixtures ne constitue ni une vérification indépendante ni une démonstration réelle #17, et ne modifie aucun état opérationnel. Les commandes JSON existantes restent inchangées.
 
 ## Documentation et pilotage
 

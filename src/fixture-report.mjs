@@ -34,7 +34,7 @@ function scenario(r, nominal) {
     need(hex(r.planDigest) && pub.receipt?.kind === 'fixture:synthetic-pr' &&
       pub.receipt.fixtureOnly === true && pub.receipt.githubCreated === false &&
       pub.receipt.verifiedDigest === r.planDigest && pub.receipt.base === r.discoveryRevision &&
-      r.discoveryRevision === 'fixture:r1' && r.budget.reserved === 0);
+      r.discoveryRevision === 'fixture:r1' && r.budget.reserved === 0 && r.budget.spent <= p.cap);
   } else {
     need(pub.receipt === null && r.budget.spent === 0 && r.budget.reserved === 0);
   }
@@ -92,7 +92,9 @@ function lifecycle(r) {
     r.initial.budget.limit === r.after.budget.limit && r.after.budget.limit === r.final.budget.limit &&
     r.initial.budget.spent === r.after.budget.spent &&
     r.initial.budget.reserved === r.after.budget.reserved &&
-    r.after.budget.reserved > 0 && r.final.budget.reserved === 0);
+    r.after.budget.reserved > 0 && r.final.budget.reserved === 0 &&
+    r.final.budget.spent >= r.after.budget.spent &&
+    r.final.budget.spent - r.after.budget.spent <= r.after.budget.reserved);
   for (const k of ['oldSession', 'prematureResume', 'unresolvedResume', 'staleResume'])
     status(r, k, 'refused');
   for (const k of ['stop', 'resume']) status(r, k, 'control-recorded');
