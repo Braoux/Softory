@@ -16,6 +16,8 @@ jobs:
           persist-credentials: false
       - run: ./experiments/dedicated-vm/test-host-policy.ps1
         shell: pwsh
+      - name: Review of synthetic transcripts only
+        run: python -I -B -m unittest discover -s experiments/dedicated-vm -p test_review_report.py -v
   bash-parse:
     runs-on: ubuntu-24.04
     timeout-minutes: 3

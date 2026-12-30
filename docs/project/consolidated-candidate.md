@@ -1,5 +1,7 @@
 # Dossier consolidé de revue (candidat, non adopté) — 30 décembre 2026
 
+> **Point de reprise suivant :** le périmètre et les nombres ci-dessous décrivent le snapshot initial #80 `56fba99c2d2fa50f172618507028389148de97a8`. Le lecteur de rapport #78 est ajouté par un incrément séparé, décrit dans le [journal courant](progress.md). Les limites et la non-adoption restent intégralement applicables. Aucun #79 ni usage opérationnel.
+
 Ce dossier rend les sources candidates et les expériences synthétiques déjà relues accessibles dans une seule diff directement contre `main`. Il n'est ni une adoption de la conception #45, ni une activation de Softory, ni une autorisation d'exécution ou de dépenses. **Ne pas fusionner automatiquement.** Les tickets #14, #15, #17 restent ouverts, et les 50 oracles opérationnels restent N/B. La revue de la nouvelle tête et les décisions d'adoption/qualification restent distinctes.
 
 ## Provenance et frontière exacte
