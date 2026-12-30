@@ -27,3 +27,5 @@ jobs:
           bash experiments/independent-evidence/run.sh
       - name: Contrat hors VM de qualification dédiée (aucune invocation OCI)
         run: python3 -I -B -m unittest discover -s experiments/dedicated-vm/guest -p test_qualify.py -v
+      - name: Contrat hors VM de lecture de rapports synthétiques
+        run: python3 -I -B -m unittest discover -s experiments/dedicated-vm -p test_review_report.py -v
