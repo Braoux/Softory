@@ -11,7 +11,7 @@ from contextlib import contextmanager, closing
 from pathlib import Path
 
 from stop_recovery import (ClosingLedger, run_provider, run_stop_client, closure_grant,
-                           closure_request, closure_receipt, close_ack, HOLD)
+                           closure_request, closure_receipt, effect_receipt, close_ack, HOLD)
 from fixture import (rpc, request, grant, receipt, SCOPE, KEY, DIGEST,
                      BOUND, ACTUAL, REFUSED, UNKNOWN)
 
@@ -34,7 +34,7 @@ def cleanup(process):
 
 
 @contextmanager
-def start(mode):
+def start(mode, target=TARGET):
     with tempfile.TemporaryDirectory(prefix="softory-stop-ack-") as root:
         path = Path(root)
         endpoint = str(path / "provider.sock")
@@ -42,7 +42,7 @@ def start(mode):
         client_db = str(path / "mission.sqlite")
         ctx = multiprocessing.get_context("spawn")
         reader, writer = ctx.Pipe(duplex=False)
-        process = ctx.Process(target=run_provider, args=(endpoint, provider_db, TARGET, mode, writer))
+        process = ctx.Process(target=run_provider, args=(endpoint, provider_db, target, mode, writer))
         process.start()
         writer.close()
         try:
@@ -127,12 +127,14 @@ class StopRecoveryTests(unittest.TestCase):
                                                         sort_keys=True, separators=(",", ":"))))
         self.stopped_rows(provider_db, nonce)
         self.assertEqual(ledger.reconcile_close(closure_grant(TARGET, "observe-close")), "refused")
-        terminal = rpc(endpoint, request("inspect", 2))
-        self.assertEqual(terminal, receipt("applied", ACTUAL, 2))
-        self.assertEqual(ledger.settle(terminal, grant("inspect", 2)), "reconciled")
+        self.assertEqual(rpc(endpoint, request("inspect", 2)), REFUSED)
+        terminal = rpc(endpoint, closure_request(TARGET, nonce, "observe-effect"))
+        self.assertEqual(terminal, effect_receipt(TARGET, nonce, "applied", ACTUAL))
+        self.assertEqual(ledger.settle(terminal, grant("inspect", 2)), "refused")
+        self.assertEqual(ledger.settle(terminal, closure_grant(TARGET, "observe-effect")), "reconciled")
         self.assertEqual(ledger.state(), (2, "suspended", 0, ACTUAL, "reconciled"))
         reopened = ClosingLedger(client_db, TARGET)
-        self.assertEqual(reopened.settle(terminal, grant("inspect", 2)), "reconciled")
+        self.assertEqual(reopened.settle(terminal, closure_grant(TARGET, "observe-effect")), "reconciled")
         self.assertEqual(reopened.stop(), "refused")
         self.assertEqual(reopened.send_once(), "refused")
         self.stopped_rows(provider_db, nonce)
@@ -264,10 +266,19 @@ class StopRecoveryTests(unittest.TestCase):
             ledger = self.begin(client_db)
             self.assertEqual(ledger.stop(), "unknown")
             nonce = self.stop_record(client_db)
-            a, b = ClosingLedger(client_db, TARGET), ClosingLedger(client_db, TARGET)
             barrier = threading.Barrier(2, timeout=5)
+            class Concurrent(ClosingLedger):
+                def _provider(self, message):
+                    reply = super()._provider(message)
+                    if message["action"] == "observe-close":
+                        if reply != closure_receipt(TARGET, nonce):
+                            raise RuntimeError("actual observation missing")
+                        # Both real RPC replies have returned; neither caller
+                        # can enter its local CAS before the other sees one.
+                        barrier.wait()
+                    return reply
+            a, b = Concurrent(client_db, TARGET), Concurrent(client_db, TARGET)
             def attempt(client):
-                barrier.wait()
                 return client.reconcile_close(closure_grant(TARGET, "observe-close"))
             with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
                 results = [pool.submit(attempt, a), pool.submit(attempt, b)]
@@ -275,6 +286,144 @@ class StopRecoveryTests(unittest.TestCase):
                                       ["closed-observed", "refused"])
             self.assertEqual(ledger.state(), STOPPED_HOLD)
             self.stopped_rows(provider_db, nonce)
+
+    def close_and_observe(self, ledger, client_db):
+        self.assertEqual(ledger.stop(), "unknown")
+        nonce = self.stop_record(client_db)
+        self.assertEqual(ledger.reconcile_close(closure_grant(TARGET, "observe-close")), "closed-observed")
+        self.assertEqual(ledger.state(), STOPPED_HOLD)
+        return nonce
+
+    def test_effect_observation_now_requires_current_closure_record(self):
+        with start("drop-ack") as (_, endpoint, provider_db, client_db):
+            ledger = self.begin(client_db)
+            nonce = self.close_and_observe(ledger, client_db)
+            reply = rpc(endpoint, closure_request(TARGET, nonce, "observe-effect"))
+            self.assertEqual(reply, effect_receipt(TARGET, nonce, "applied", ACTUAL))
+            self.assertEqual(rpc(endpoint, request("inspect", 2)), REFUSED)
+            with closing(sqlite3.connect(provider_db)) as db:
+                db.execute("DELETE FROM closure_record")
+                db.commit()
+            self.assertEqual(rpc(endpoint, closure_request(TARGET, nonce, "observe-effect")), UNKNOWN)
+            self.assertEqual(ledger.settle(reply, closure_grant(TARGET, "observe-effect")), "refused")
+            self.assertEqual(ledger.state(), STOPPED_HOLD)
+
+    def test_effect_observation_other_endpoint_and_grants_refused(self):
+        with (start("drop-ack") as (_, endpoint, provider_db, client_db),
+              start("drop-ack", target=OTHER) as (_, wrong_endpoint, wrong_db, _)):
+            ledger = self.begin(client_db)
+            nonce = self.close_and_observe(ledger, client_db)
+            reply = rpc(endpoint, closure_request(TARGET, nonce, "observe-effect"))
+            self.assertEqual(reply, effect_receipt(TARGET, nonce, "applied", ACTUAL))
+            self.assertEqual(ledger.settle(reply, closure_grant(TARGET, "observe-close")), "refused")
+            self.assertEqual(ledger.settle(reply, closure_grant(OTHER, "observe-effect")), "refused")
+            wrong_nonce = "0" * 32 if nonce != "0" * 32 else "f" * 32
+            self.assertEqual(rpc(endpoint, closure_request(TARGET, wrong_nonce, "observe-effect")), UNKNOWN)
+            self.assertEqual(rpc(endpoint, closure_request(OTHER, nonce, "observe-effect")), REFUSED)
+            self.assertEqual(ledger.settle({**reply, "target": OTHER},
+                                           closure_grant(TARGET, "observe-effect")), "refused")
+            # Deliberately substitute only the fixture transport endpoint:
+            # even an actual different provider cannot attest this closure.
+            ledger.socket_path = wrong_endpoint
+            self.assertEqual(ledger.settle(reply, closure_grant(TARGET, "observe-effect")), "refused")
+            self.assertEqual(ledger.state(), STOPPED_HOLD)
+            self.assertEqual(provider_rows(wrong_db), ((1, 1), [], [], []))
+            self.stopped_rows(provider_db, nonce)
+
+    def test_effect_settlement_cas_rechecks_nonce_target_binding_and_mission(self):
+        mutations = ("nonce", "target", "binding", "terminal")
+        for mutation in mutations:
+            with self.subTest(mutation=mutation), start("drop-ack") as (_, endpoint, provider_db, client_db):
+                ledger = self.begin(client_db)
+                nonce = self.close_and_observe(ledger, client_db)
+                changed_nonce = "0" * 32 if nonce != "0" * 32 else "f" * 32
+                change = {
+                    "nonce": ("UPDATE close_intent SET nonce=?", (changed_nonce,)),
+                    "target": ("UPDATE close_intent SET target=?", (OTHER,)),
+                    "binding": ("UPDATE closure_binding SET target=?", (OTHER,)),
+                    "terminal": ("UPDATE mission SET terminal=?", ("unexpected",)),
+                }[mutation]
+                reply = rpc(endpoint, closure_request(TARGET, nonce, "observe-effect"))
+                class StaleEffect(ClosingLedger):
+                    def _provider(self, message):
+                        observed = super()._provider(message)
+                        if message["action"] == "observe-effect":
+                            if observed != reply:
+                                raise RuntimeError("actual bound effect observation missing")
+                            with closing(sqlite3.connect(self.path)) as db:
+                                db.execute(*change)
+                                db.commit()
+                        return observed
+                stale = StaleEffect(client_db, TARGET)
+                self.assertEqual(stale.settle(reply, closure_grant(TARGET, "observe-effect")), "refused")
+                self.assertEqual(stale.state(), STOPPED_HOLD)
+                self.stopped_rows(provider_db, nonce)
+
+    def test_binding_changed_before_close_or_handoff_or_observation_refuses(self):
+        for stage in ("prepare", "handoff", "observe", "settle"):
+            with self.subTest(stage=stage), start("drop-ack") as (_, endpoint, provider_db, client_db):
+                ledger = self.begin(client_db)
+                nonce = None
+                if stage == "handoff":
+                    nonce = ledger._prepare_close()
+                    self.assertIsNotNone(nonce)
+                elif stage == "observe":
+                    self.assertEqual(ledger.stop(), "unknown")
+                    nonce = self.stop_record(client_db)
+                elif stage == "settle":
+                    nonce = self.close_and_observe(ledger, client_db)
+                before = ledger.state()
+                with closing(sqlite3.connect(client_db)) as db:
+                    db.execute("UPDATE closure_binding SET target=?", (OTHER,))
+                    db.commit()
+                # Check that even a caller holding the prior object never makes RPC.
+                def never(_):
+                    raise AssertionError("binding mismatch must refuse before provider access")
+                ledger._provider = never
+                if stage == "prepare":
+                    self.assertEqual(ledger.stop(), "refused")
+                    self.assertIsNone(intent(client_db))
+                    self.active_rows(provider_db)
+                elif stage == "handoff":
+                    self.assertEqual(ledger._send_new_close(nonce), "refused")
+                    self.active_rows(provider_db)
+                elif stage == "observe":
+                    self.assertEqual(ledger.reconcile_close(closure_grant(TARGET, "observe-close")), "refused")
+                    self.stopped_rows(provider_db, nonce)
+                else:
+                    self.assertEqual(ledger.settle(effect_receipt(TARGET, nonce, "applied", ACTUAL),
+                                                   closure_grant(TARGET, "observe-effect")), "refused")
+                    self.stopped_rows(provider_db, nonce)
+                self.assertEqual(ledger.state(), before)
+
+    def test_revoked_observer_grant_after_actual_reply_refuses(self):
+        for action in ("observe-close", "observe-effect"):
+            with self.subTest(action=action), start("drop-ack") as (_, endpoint, provider_db, client_db):
+                ledger = self.begin(client_db)
+                self.assertEqual(ledger.stop(), "unknown")
+                nonce = self.stop_record(client_db)
+                supplied = closure_grant(TARGET, action)
+                if action == "observe-effect":
+                    self.assertEqual(ledger.reconcile_close(closure_grant(TARGET, "observe-close")), "closed-observed")
+                before = ledger.state()
+                class Revoked(ClosingLedger):
+                    def _provider(self, message):
+                        observed = super()._provider(message)
+                        if message["action"] == action:
+                            expected = (closure_receipt(TARGET, nonce) if action == "observe-close"
+                                        else effect_receipt(TARGET, nonce, "applied", ACTUAL))
+                            if observed != expected:
+                                raise RuntimeError("actual bound observation missing")
+                            supplied["revoked"] = True
+                        return observed
+                revoked = Revoked(client_db, TARGET)
+                if action == "observe-close":
+                    self.assertEqual(revoked.reconcile_close(supplied), "refused")
+                else:
+                    self.assertEqual(revoked.settle(effect_receipt(TARGET, nonce, "applied", ACTUAL),
+                                                    supplied), "refused")
+                self.assertEqual(revoked.state(), before)
+                self.stopped_rows(provider_db, nonce)
 
     def test_intent_changed_during_independent_observation_cas_refuses(self):
         with start("drop-ack") as (_, endpoint, provider_db, client_db):

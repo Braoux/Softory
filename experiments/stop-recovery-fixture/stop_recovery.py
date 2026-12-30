@@ -1,4 +1,5 @@
 """Trusted AF_UNIX/SQLite fixture: lost stop ACK and read-only closure recovery."""
+import hashlib
 import json
 import os
 import re
@@ -51,26 +52,36 @@ def decode(raw):
 
 def closure_grant(target, action):
     # Distinct fixed fixture principals, not a proof of authentication.
-    if not exact_id(target) or action not in ("close", "observe-close"):
+    principals = {"close": "fixture:closure-owner", "observe-close": "fixture:closure-observer",
+                  "observe-effect": "fixture:effect-observer"}
+    if not exact_id(target) or action not in principals:
         raise ValueError("invalid fixture scope")
-    observer = action == "observe-close"
-    return {"scope": SCOPE, "target": target,
-            "principal": "fixture:closure-observer" if observer else "fixture:closure-owner",
-            "action": action, "generation": 2 if observer else 1, "revoked": False}
+    return {"scope": SCOPE, "target": target, "principal": principals[action],
+            "action": action, "generation": 1 if action == "close" else 2, "revoked": False}
 
 
 def closure_request(target, nonce, action, *, asserted_grant=None):
     if not exact_id(target) or not exact_id(nonce):
         raise ValueError("invalid fixture identity")
-    return {"action": action, "scope": SCOPE, "target": target, "nonce": nonce,
-            "historical_generation": 1, "observed_generation": 2,
-            "grant": closure_grant(target, action) if asserted_grant is None else asserted_grant}
+    result = {"action": action, "scope": SCOPE, "target": target, "nonce": nonce,
+              "historical_generation": 1, "observed_generation": 2,
+              "grant": closure_grant(target, action) if asserted_grant is None else asserted_grant}
+    if action == "observe-effect":
+        result.update(key=KEY, digest=DIGEST)
+    return result
 
 
 def closure_receipt(target, nonce):
     return {"status": "closed", "scope": SCOPE, "target": target, "nonce": nonce,
             "historical_generation": 1, "observed_generation": 2, "active": False,
             "observer": "fixture:closure-observer"}
+
+
+def effect_receipt(target, nonce, result, actual):
+    value = {"status": "terminal", "scope": SCOPE, "target": target, "nonce": nonce,
+             "historical_generation": 1, "observed_generation": 2, "key": KEY, "digest": DIGEST,
+             "result": result, "actual": actual, "observer": "fixture:effect-observer"}
+    return {**value, "receipt_id": hashlib.sha256(canonical(value).encode()).hexdigest()}
 
 
 def close_ack(target, nonce):
@@ -99,10 +110,11 @@ def handle(db, message, target, mode):
     if type(message) is not dict:
         return REFUSED
     action = message.get("action")
-    if action in ("submit", "inspect"):
-        # Same fixed effect/receipt semantics; legacy stop is never available.
+    if action == "submit":
+        # Same fixed pre-close effect semantics. Legacy stop AND inspect are
+        # deliberately unavailable: all post-close observations bind the closure.
         return provider_action(db, message, "after-effect")
-    if action not in ("close", "observe-close") or not exact_id(message.get("nonce")):
+    if action not in ("close", "observe-close", "observe-effect") or not exact_id(message.get("nonce")):
         return REFUSED
     nonce = message["nonce"]
     if not exact(message, closure_request(target, nonce, action)):
@@ -131,7 +143,17 @@ def handle(db, message, target, mode):
         # Neither an empty lookup nor generation alone proves closure.
         if authority != (2, 0) or record != (SCOPE, target, nonce, 1, 2):
             return UNKNOWN
-        return closure_receipt(target, nonce)
+        if action == "observe-close":
+            return closure_receipt(target, nonce)
+        # Exact effect observation under the SAME read transaction and closure.
+        # A terminal effect without this exact, current closure is not enough.
+        row = db.execute("SELECT digest,result,actual FROM terminal WHERE request_key=?", (KEY,)).fetchone()
+        effect = db.execute("SELECT digest,units FROM effects WHERE request_key=?", (KEY,)).fetchone()
+        if row == (DIGEST, "applied", ACTUAL) and effect == (DIGEST, ACTUAL):
+            return effect_receipt(target, nonce, "applied", ACTUAL)
+        if row == (DIGEST, "known-no-effect", 0) and effect is None:
+            return effect_receipt(target, nonce, "known-no-effect", 0)
+        return UNKNOWN
     finally:
         if db.in_transaction:
             db.rollback()
@@ -166,7 +188,7 @@ class ClosingLedger(Ledger):
         if not exact_id(target):
             raise ValueError("invalid fixture identity")
         super().__init__(path)
-        self.target = target
+        self._target = target
         self._new_close_nonce = None
         with open_db(path) as db:
             db.executescript("""
@@ -193,6 +215,10 @@ class ClosingLedger(Ledger):
                 raise ValueError("fixture target changed")
             db.commit()
 
+    @property
+    def target(self):
+        return self._target
+
     def _provider(self, message):
         # Same fixed endpoint, no alternate address or transport; strict
         # bounded decoder on both sides. Trust is confined to this fixture.
@@ -212,15 +238,19 @@ class ClosingLedger(Ledger):
                              FROM close_intent WHERE singleton=1""").fetchone()
 
     @staticmethod
-    def _state(db):
-        return db.execute("SELECT generation,phase,reserved,spent,state FROM mission WHERE singleton=1").fetchone()
+    def _settlement_state(db):
+        return db.execute("SELECT generation,phase,reserved,spent,state,terminal FROM mission WHERE singleton=1").fetchone()
+
+    def _bound(self, db):
+        return db.execute("SELECT target FROM closure_binding WHERE singleton=1").fetchone() == (self.target,)
 
     def _prepare_close(self):
         # The nonce is generated once and durably bound before any possible handoff.
         nonce = secrets.token_hex(16)
         with open_db(self.path) as db:
             db.execute("BEGIN IMMEDIATE")
-            if self._intent(db) is not None or self._state(db) != (1, "active", BOUND, 0, "unknown"):
+            if (not self._bound(db) or self._intent(db) is not None or
+                    self._settlement_state(db) != (1, "active", BOUND, 0, "unknown", None)):
                 return None
             changed = db.execute("""UPDATE mission SET phase='suspended'
                                      WHERE singleton=1 AND generation=1 AND phase='active'
@@ -249,8 +279,8 @@ class ClosingLedger(Ledger):
         self._new_close_nonce = None
         with open_db(self.path) as db:
             db.execute("BEGIN IMMEDIATE")
-            if not exact_id(nonce) or self._state(db) != HOLD or self._intent(db) != (
-                    self.target, nonce, 1, 2, "pending", 0, None):
+            if (not self._bound(db) or self._settlement_state(db) != (*HOLD, None) or self._intent(db) != (
+                    self.target, nonce, 1, 2, "pending", 0, None)):
                 return "refused"
             changed = db.execute("""UPDATE close_intent SET attempted=1
                                      WHERE singleton=1 AND target=? AND nonce=? AND attempted=0
@@ -266,10 +296,12 @@ class ClosingLedger(Ledger):
 
     def reconcile_close(self, current_grant):
         # This path can only OBSERVE. It never sends submit, close or stop.
-        if not exact(current_grant, closure_grant(self.target, "observe-close")):
+        expected_grant = closure_grant(self.target, "observe-close")
+        if not exact(current_grant, expected_grant):
             return "refused"
         with open_db(self.path) as db:
-            if self._state(db) != HOLD:
+            db.execute("BEGIN")
+            if not self._bound(db) or self._settlement_state(db) != (*HOLD, None):
                 return "refused"
             before = self._intent(db)
         if before is None:
@@ -280,7 +312,7 @@ class ClosingLedger(Ledger):
             return "refused"
         try:
             reply = self._provider(closure_request(target, nonce, "observe-close",
-                                                   asserted_grant=current_grant))
+                                                   asserted_grant=expected_grant))
         except (OSError, ValueError, UnicodeError, RecursionError):
             return "unknown"
         if attempted != 1 or not exact(reply, closure_receipt(target, nonce)):
@@ -288,8 +320,8 @@ class ClosingLedger(Ledger):
         with open_db(self.path) as db:
             db.execute("BEGIN IMMEDIATE")
             # CAS the entire intent, mission hold and binding, not merely generation.
-            if (self._state(db) != HOLD or self._intent(db) != before or
-                    db.execute("SELECT target FROM closure_binding WHERE singleton=1").fetchone() != (target,)):
+            if (not exact(current_grant, expected_grant) or not self._bound(db) or
+                    self._settlement_state(db) != (*HOLD, None) or self._intent(db) != before):
                 return "refused"
             changed = db.execute("""UPDATE mission SET generation=2
                                      WHERE singleton=1 AND generation=1 AND phase='suspended'
@@ -303,16 +335,55 @@ class ClosingLedger(Ledger):
         return "closed-observed"
 
     def settle(self, evidence, current_grant):
-        # Keep the existing independent effect observation and accounting gate.
-        # Reconciliation of stop alone never releases the reservation.
+        # The older Ledger.settle() does not bind closure identity and cannot
+        # be reused here. No reservation is released without a fresh, bound
+        # independent effect observation and CAS of the full stopped context.
+        expected_grant = closure_grant(self.target, "observe-effect")
+        if not exact(current_grant, expected_grant):
+            return "refused"
         with open_db(self.path) as db:
-            row = self._intent(db)
-        if row is None or row[0] != self.target or not exact_id(row[1]) or row[2:6] != (1, 2, "observed", 1):
+            db.execute("BEGIN")
+            if not self._bound(db):
+                return "refused"
+            before = self._intent(db)
+            mission = self._settlement_state(db)
+        if (before is None or before[0] != self.target or not exact_id(before[1]) or
+                before[2:6] != (1, 2, "observed", 1) or
+                before[6] != canonical(closure_receipt(self.target, before[1]))):
             return "refused"
-        if row[6] != canonical(closure_receipt(self.target, row[1])):
+        nonce = before[1]
+        possibilities = (effect_receipt(self.target, nonce, "applied", ACTUAL),
+                         effect_receipt(self.target, nonce, "known-no-effect", 0))
+        candidate = next((p for p in possibilities if exact(evidence, p)), None)
+        if candidate is None:
             return "refused"
-        return super().settle(evidence, current_grant)
-
+        terminal = canonical(candidate)
+        pending = (2, "suspended", BOUND, 0, "unknown", None)
+        settled = (2, "suspended", 0, candidate["actual"], "reconciled", terminal)
+        if mission not in (pending, settled):
+            return "refused"
+        try:
+            observed = self._provider(closure_request(self.target, nonce, "observe-effect",
+                                                      asserted_grant=expected_grant))
+        except (OSError, ValueError, UnicodeError, RecursionError):
+            return "refused"
+        if not exact(observed, candidate):
+            return "refused"
+        with open_db(self.path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            if (not exact(current_grant, expected_grant) or not self._bound(db) or
+                    self._intent(db) != before or self._settlement_state(db) != mission):
+                return "refused"
+            if mission == settled:
+                return "reconciled"
+            changed = db.execute("""UPDATE mission SET reserved=0,spent=?,state='reconciled',terminal=?
+                                     WHERE singleton=1 AND generation=2 AND phase='suspended'
+                                     AND reserved=? AND spent=0 AND state='unknown' AND terminal IS NULL""",
+                                 (candidate["actual"], canonical(observed), BOUND)).rowcount
+            if changed != 1:
+                return "refused"
+            db.commit()
+        return "reconciled"
 
 def run_stop_client(path, target, point, signals, release):
     if point not in POINTS:
