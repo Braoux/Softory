@@ -2,11 +2,13 @@ import concurrent.futures
 import copy
 import secrets
 import sqlite3
+import subprocess
+from pathlib import Path
 import threading
 import unittest
 
-from pg_stop import (LocalPG, PGLedger, state_for, mission, closure_grant, closure_receipt,
-                     effect_receipt, BOUND, ACTUAL, SCOPE, KEY, DIGEST)
+from pg_stop import (PSQL, LocalPG, PGLedger, state_for, mission, closure_grant, closure_receipt,
+                     effect_receipt, canonical, BOUND, ACTUAL, SCOPE, KEY, DIGEST)
 from test_stop_recovery import start, provider_rows, TARGET, OTHER
 
 
@@ -201,3 +203,120 @@ class PGStopTests(unittest.TestCase):
             self.assertEqual(provider_rows(provider_db)[0], (2, 0))
             self.assertEqual(ledger.settle(self.effect_proof(nonce), closure_grant(TARGET, "observe-effect")), "refused")
             self.verify_hold(ledger, 2)
+
+    def test_pg_commit_then_local_ack_lost_before_stop_handoff(self):
+        with start("ack") as (_, endpoint, provider_db, _):
+            ledger = self.begin(endpoint)
+            nonce = ledger.prepare_close()
+            original = ledger._cas
+            def lose_after_commit(before, after):
+                self.assertTrue(original(before, after))
+                raise RuntimeError("fixture client lost SQL response after real COMMIT")
+            ledger._cas = lose_after_commit
+            ledger._rpc = lambda _: self.fail("STOP emitted after uncertain PostgreSQL commit")
+            with self.assertRaises(RuntimeError):
+                ledger._stop_handoff(nonce)
+            fresh = self.reopen(ledger)
+            self.assertEqual(fresh.snapshot()[1]["intent"]["attempted"], 1)
+            self.assertEqual(fresh.stop(), "refused")
+            self.assertEqual(fresh._stop_handoff(nonce), "refused")
+            self.assertEqual(fresh.reconcile_close(closure_grant(TARGET, "observe-close")), "unknown")
+            self.verify_hold(fresh)
+            self.assertEqual(provider_rows(provider_db)[0], (1, 1))
+            self.assertEqual(provider_rows(provider_db)[3], [])
+
+    def test_pg_real_rollback_before_stop_handoff(self):
+        with start("ack") as (_, endpoint, provider_db, _):
+            ledger = self.begin(endpoint)
+            nonce = ledger.prepare_close()
+            def rollback_before_commit(before, after):
+                # Force a real transaction failure only AFTER the attempted
+                # update has returned the expected new revision to psql.
+                # psql ON_ERROR_STOP exits and server rolls back the transaction.
+                command = [PSQL, "-X", "-w", "-qAt", "-h", self.pg.socket, "-U", self.pg.user,
+                           "-d", "postgres", "-v", "ON_ERROR_STOP=1"]
+                for key, value in (("id", ledger.key), ("rev", str(before[0])),
+                                   ("before", canonical(before[1])), ("after", canonical(after))):
+                    command.extend(("-v", key + "=" + value))
+                result = subprocess.run(command, input="""BEGIN;
+                  UPDATE pg_stop_fixture SET rev=rev+1,state=:'after'::jsonb
+                    WHERE id=:'id' AND rev=:'rev'::bigint AND state=:'before'::jsonb
+                    RETURNING rev;
+                  SELECT 1/0;
+                  COMMIT;""", capture_output=True, text=True, timeout=8,
+                  env={"PATH": "/usr/bin:/bin", "LC_ALL": "C", "PGCONNECT_TIMEOUT": "3"})
+                self.assertEqual(result.returncode, 3)
+                self.assertEqual(result.stdout.strip(), str(before[0]+1))
+                self.assertIn("division by zero", result.stderr)
+                raise RuntimeError("actual PostgreSQL rollback observed")
+            ledger._cas = rollback_before_commit
+            ledger._rpc = lambda _: self.fail("STOP emitted after SQL refusal")
+            before = ledger.snapshot()
+            with self.assertRaises(RuntimeError):
+                ledger._stop_handoff(nonce)
+            fresh = self.reopen(ledger)
+            self.assertEqual(fresh.snapshot(), before)
+            self.assertEqual(fresh.snapshot()[1]["intent"]["attempted"], 0)
+            self.assertEqual(fresh.stop(), "refused")
+            self.assertEqual(fresh._stop_handoff(nonce), "refused")
+            self.assertEqual(fresh.reconcile_close(closure_grant(TARGET, "observe-close")), "refused")
+            self.verify_hold(fresh)
+            self.assertEqual(provider_rows(provider_db)[0], (1, 1))
+            self.assertEqual(provider_rows(provider_db)[3], [])
+
+
+class LifecycleTests(unittest.TestCase):
+    def shell(self, body):
+        # Source-only mocked control, no actual cluster or filesystem cleanup.
+        runner = str(Path(__file__).with_name("run.sh"))
+        return subprocess.run(["bash", "-c", 'source "$1"; shift; ' + body, "fixture", runner],
+                              capture_output=True, text=True, timeout=5)
+
+    def test_ambiguous_start_never_stops_or_removes(self):
+        for identity in ("", "expected"):
+            with self.subTest(identity=identity):
+                result = self.shell("start_attempted=1; owned_identity='" + identity + "'; "
+                    "cluster_identity(){ return 2; }; pg_control(){ echo forbidden-stop; }; "
+                    "remove_scratch(){ echo forbidden-remove; }; finalize")
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, "")
+
+    def test_wrong_identity_or_unknown_status_never_stops(self):
+        for body in ("cluster_identity(){ echo other; }; pg_control(){ echo forbidden; };",
+                     "cluster_identity(){ echo expected; }; pg_control(){ [[ $1 == status ]] && return 2; echo forbidden; };"):
+            result = self.shell("start_attempted=1; owned_identity=expected; " + body +
+                                "remove_scratch(){ echo forbidden-remove; }; finalize")
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(result.stdout, "")
+
+    def test_stop_failure_or_unproven_poststop_status_no_removal(self):
+        for status_after in (0, 2, 4):
+            result = self.shell("start_attempted=1; owned_identity=expected; run=/nonexistent; "
+                "cluster_identity(){ echo expected; }; stopped=0; "
+                "pg_control(){ if [[ $1 == status ]]; then if ((stopped)); then return " + str(status_after) +
+                "; else return 0; fi; else stopped=1; echo stop; fi; }; "
+                "remove_scratch(){ echo forbidden-remove; }; finalize")
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(result.stdout, "stop\n")
+        result = self.shell("start_attempted=1; owned_identity=expected; cluster_identity(){ echo expected; }; "
+                            "pg_control(){ [[ $1 == status ]] && return 0; return 2; }; "
+                            "remove_scratch(){ echo forbidden-remove; }; finalize")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, "")
+
+    def test_pass_requires_confirmed_cleanup(self):
+        result = self.shell("suite_pass=1; finalize(){ return 2; }; cleanup")
+        self.assertEqual(result.returncode, 2)
+        self.assertNotIn("PASS", result.stdout)
+        result = self.shell("suite_pass=1; finalize(){ echo cleanup; }; cleanup")
+        self.assertEqual(result.returncode, 0)
+        self.assertLess(result.stdout.index("cleanup"), result.stdout.index("PASS"))
+
+    def test_confirmed_own_stop_and_status_allow_cleanup(self):
+        result = self.shell("start_attempted=1; owned_identity=expected; run=/nonexistent; "
+            "cluster_identity(){ echo expected; }; stopped=0; "
+            "pg_control(){ if [[ $1 == status ]]; then if ((stopped)); then return 3; else return 0; fi; "
+            "else stopped=1; echo stop; fi; }; "
+            "remove_scratch(){ echo removed; }; finalize")
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "stop\nremoved\n")
