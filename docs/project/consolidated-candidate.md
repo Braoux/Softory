@@ -4,6 +4,18 @@
 
 Ce dossier rend les sources candidates et les expériences synthétiques déjà relues accessibles dans une seule diff directement contre `main`. Il n'est ni une adoption de la conception #45, ni une activation de Softory, ni une autorisation d'exécution ou de dépenses. **Ne pas fusionner automatiquement.** Les tickets #14, #15, #17 restent ouverts, et les 50 oracles opérationnels restent N/B. La revue de la nouvelle tête et les décisions d'adoption/qualification restent distinctes.
 
+## Usage du candidat consolidé après les incréments #78, #79 et #81
+
+Le journal courant consigne l'intégration distincte #78 (lecteur de rapport VM hors VM), #79 (arrêt/ACK local de confiance) et #81 (présentation synthétique). Le périmètre historique initial ci-dessous reste conservé pour comparaison et provenance. README de `main` intact.
+
+Sur le checkout exact de ce **candidat draft**, Node 24.24.0, les commandes historiques de simulation JSON restent inchangées. Le nouveau point d'entrée local est :
+
+```sh
+npm run --silent simulate -- --rapport-fixture
+````
+
+Il affiche dans le terminal uniquement un dossier Markdown de quatre exercices indépendants : nominal, refus du mandat, interruption incertaine et cycle de supervision/reprise distinct. Aucun dépôt, projet client, input arbitraire, fichier écrit ou transmis, réseau, processus enfant, fournisseur ou droit nouveau. Les unités de budget et reçus sont fictifs ; le rapport n'est pas une nouvelle exécution ou une vérification indépendante des exercices. Le mode refuse l'ensemble en cas d'absence/incohérence des prédicats projetés (sans valider le schéma complet). Le texte peut être copié par l'utilisateur, pas publié automatiquement. Cette présentation ne remplace ni le rapport VM ni la démonstration réelle #17, ne coche aucun critère et ne donne aucun droit de mise en service. Les validations de conception #45, #14/#15/#17 et les portes opérationnelles restent distinctes et ouvertes.
+
 ## Provenance et frontière exacte
 
 | Entrée | SHA source | Sélection |

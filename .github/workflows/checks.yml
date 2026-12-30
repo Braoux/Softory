@@ -18,6 +18,20 @@ jobs:
           node-version-file: .node-version
       - run: npm test
       - run: npm run simulate -- --fixture
+      - name: Rapport local de fixture (véritable point d'entrée CLI)
+        shell: bash
+        run: |
+          set -euo pipefail
+          report=$(npm run --silent simulate -- --rapport-fixture)
+          grep -Fq 'NON OPÉRATIONNELLE' <<< "$report"
+          grep -Fq '## 3. Interruption' <<< "$report"
+          grep -Fq '## 4. Supervision et reprise' <<< "$report"
+          [[ "$report" == "$(npm run --silent simulate -- --rapport-fixture)" ]]
+          set +e
+          refused=$(npm run --silent simulate -- --rapport-fixture SECRET-DO-NOT-PRINT 2>&1)
+          code=$?
+          set -e
+          [[ "$code" == 2 && "$refused" == 'Mode refusé. Seules les fixtures locales sont disponibles.' ]]
       - run: python3 scripts/check_mvp_traceability.py
       - run: python3 scripts/check_qualification_ledger.py
       - name: Preuves synthétiques, deux processus
