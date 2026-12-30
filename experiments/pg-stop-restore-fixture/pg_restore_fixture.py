@@ -13,7 +13,7 @@ from pg_stop import (LocalPG, PGLedger, PSQL, canonical, decode, exact, exact_id
                      effect_receipt, BOUND, ACTUAL)
 
 BIN = Path(PSQL).parent
-WORKER = "pg_stop_restore_worker"
+WORKER = "fixture_stop_restore_worker"
 
 
 def digest(value):
@@ -69,7 +69,7 @@ class Custodian:
            destination jsonb
         );
         CREATE UNIQUE INDEX restore_unique_epoch ON restore_custody ((destination->>'epoch')) WHERE destination IS NOT NULL;
-        CREATE ROLE pg_stop_restore_worker NOLOGIN NOINHERIT;""", instance=secrets.token_hex(16))
+        CREATE ROLE fixture_stop_restore_worker NOLOGIN NOINHERIT;""", instance=secrets.token_hex(16))
 
     def backup(self, key, path):
         before = self.source.read(key)
@@ -174,7 +174,7 @@ class Custodian:
             UPDATE pg_stop_fixture SET rev=rev+1,state=:'after'::jsonb
             WHERE id=:'id' AND rev=:'rev'::bigint AND state=:'before'::jsonb RETURNING id
           ) INSERT INTO restore_receipt SELECT 1,:'receipt'::jsonb FROM changed;
-          REVOKE ALL ON restore_receipt FROM PUBLIC, pg_stop_restore_worker;
+          REVOKE ALL ON restore_receipt FROM PUBLIC, fixture_stop_restore_worker;
           COMMIT;
           SELECT receipt FROM restore_receipt WHERE singleton=1;""",
             id=key, rev=stale[0], before=canonical(stale[1]), after=canonical(quarantined), receipt=canonical(receipt))
